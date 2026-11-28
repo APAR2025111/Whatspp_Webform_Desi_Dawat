@@ -51,6 +51,14 @@ const MENU_GROUPS = [
 ];
 
 const ALL_ITEMS = MENU_GROUPS.flatMap((group) => group.items);
+// Printed master-menu numbers (display codes), shown only in the checkout summary and WhatsApp order.
+const MENU_NUMBERS = {
+  chole: 1, rajma: 2, "dal-makhani": 3, "butter-paneer": 4, "kadhai-paneer": 5,
+  "mutter-paneer": 6, "paneer-tikka": 7, "palak-paneer": 8, "kaju-paneer": 9, lobio: 10,
+  puri: 11, "tofu-paratha": 12, "paneer-paratha": 13, "jeera-rice": 14, "dahi-vada": 15,
+  "soft-drinks": 16, raita: 17, "curry-puri-rice": 18, "regular-meal-one": 19,
+  "paneer-meal-one": 20, "signature-meal-one": 21, "paneer-meal-two": 22, "signature-meal-two": 23,
+};
 const WHATSAPP_NUMBER = "358449803211";
 const ALLERGEN_INFO = {
   A1: { nameFi: "Gluteenia sisältävät viljat", nameEn: "Cereals containing gluten", icon: "/images/allergen-icons/A1-gluten-cereals.png" },
@@ -159,7 +167,7 @@ export default function WhatsAppOrderFormPage() {
     const finnishDate = requestedAt.toLocaleDateString("fi-FI", dateOptions);
     const englishDate = requestedAt.toLocaleDateString("en-FI", dateOptions);
     const orderLines = selectedItems.flatMap((item, index) => [
-      `${index + 1}. ${item.nameFi} / ${item.name}`,
+      `${MENU_NUMBERS[item.id]} - ${item.nameFi} / ${item.name}`,
       `   Määrä / Quantity: ${quantities[item.id]}`,
       ...(choices[item.id] ? [`   Valinta / Choice: ${choices[item.id]}`] : []),
       `   Rivisummaa / Line total: ${formatEuro(item.price * Number(quantities[item.id]))}`,
@@ -319,7 +327,7 @@ export default function WhatsAppOrderFormPage() {
               <ul className="whatsapp-cart-list">
                 {selectedItems.map((item) => (
                   <li key={item.id}>
-                    <span>{quantities[item.id]} × {item.nameFi} / {item.name}{choices[item.id] ? ` (${choices[item.id]})` : ""}</span>
+                    <span>{quantities[item.id]} × {MENU_NUMBERS[item.id]} - {item.nameFi} / {item.name}{choices[item.id] ? ` (${choices[item.id]})` : ""}</span>
                     <strong>{formatEuro(item.price * Number(quantities[item.id]))}</strong>
                   </li>
                 ))}
