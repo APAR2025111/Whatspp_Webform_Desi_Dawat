@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 const MENU_GROUPS = [
   {
@@ -82,17 +82,9 @@ function getOpeningHour(date) {
   return [0, 6].includes(date.getDay()) ? 16 : 19;
 }
 
-function getDefaultOrderTime(orderDate = new Date()) {
-  const now = new Date();
-  const openingHour = getOpeningHour(orderDate);
+function getDefaultOrderTime(now = new Date()) {
   const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
-  if (localDateString(orderDate) === localDateString(now) && localDateString(oneHourFromNow) === localDateString(now)) {
-    const candidateMinutes = oneHourFromNow.getHours() * 60 + oneHourFromNow.getMinutes();
-    if (candidateMinutes >= openingHour * 60 && candidateMinutes < 21 * 60) {
-      return oneHourFromNow.toTimeString().slice(0, 5);
-    }
-  }
-  return `${String(openingHour).padStart(2, "0")}:00`;
+  return oneHourFromNow.toTimeString().slice(0, 5);
 }
 
 export default function WhatsAppOrderFormPage() {
@@ -102,7 +94,13 @@ export default function WhatsAppOrderFormPage() {
   const [error, setError] = useState("");
   const [openInfoPanel, setOpenInfoPanel] = useState(null);
   const [selectedAllergenCode, setSelectedAllergenCode] = useState(null);
-  const [orderTime, setOrderTime] = useState(() => getDefaultOrderTime());
+  const [chosenTime, setChosenTime] = useState(null);
+  const [defaultTime, setDefaultTime] = useState(() => getDefaultOrderTime());
+  const orderTime = chosenTime ?? defaultTime;
+  useEffect(() => {
+    const timer = window.setInterval(() => setDefaultTime(getDefaultOrderTime()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [openCategory, setOpenCategory] = useState(null);
 
   const selectedItems = useMemo(
@@ -130,8 +128,10 @@ export default function WhatsAppOrderFormPage() {
 
     const values = new FormData(form);
     const phone = String(values.get("customer_phone") || "").trim();
-    const date = localDateString();
-    const time = String(values.get("order_time") || "");
+    const now = new Date();
+    const defaultDate = new Date(now.getTime() + 60 * 60 * 1000);
+    const date = localDateString(chosenTime === null ? defaultDate : now);
+    const time = chosenTime === null ? getDefaultOrderTime(now) : String(values.get("order_time") || "");
     const requestedAt = new Date(`${date}T${time}`);
     if (!time || Number.isNaN(requestedAt.getTime())) {
       setError("Valitse toivomasi aika. / Please choose your preferred time.");
@@ -139,7 +139,7 @@ export default function WhatsAppOrderFormPage() {
     }
     const openingHour = getOpeningHour(requestedAt);
     const requestedMinutes = requestedAt.getHours() * 60 + requestedAt.getMinutes();
-    if (requestedMinutes < openingHour * 60 || requestedMinutes >= 21 * 60) {
+    if (chosenTime !== null && (requestedMinutes < openingHour * 60 || requestedMinutes >= 21 * 60)) {
       setError(`Aika ei ole aukioloaikojen sisällä. Tänä päivänä olemme avoinna ${openingHour}:00–21:00. / That time is outside opening hours. We are open ${openingHour}:00–21:00 today.`);
       return;
     }
@@ -359,7 +359,7 @@ export default function WhatsAppOrderFormPage() {
 
             <label className="whatsapp-time-field">
               <span className="whatsapp-label-fi">Toivottu aika <i aria-hidden="true">*</i></span><span className="whatsapp-label-en">Preferred time</span>
-              <input name="order_time" type="time" min={getOpeningHour(new Date()) === 16 ? "16:00" : "19:00"} max="20:59" value={orderTime} onChange={(event) => setOrderTime(event.target.value)} required />
+              <input name="order_time" type="time" value={orderTime} onChange={(event) => setChosenTime(event.target.value)} required />
             </label>
 
             <label>
