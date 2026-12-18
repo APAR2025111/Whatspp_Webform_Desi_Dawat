@@ -87,6 +87,219 @@ function getDefaultOrderTime(now = new Date()) {
   return oneHourFromNow.toTimeString().slice(0, 5);
 }
 
+
+const DEFAULT_API_BASE_URL = (
+  (typeof window !== "undefined" && window.DESI_DAWAT_API_BASE_URL) ||
+  (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_API_BASE_URL) ||
+  "https://outgoing-darkseagreen-badger-23.hostingersite.com/api"
+).replace(/\/+$/, "");
+
+const CATEGORY_FI_MAP = {
+  "Curries": "Curry-annokset",
+  "Breads & Rice": "Leivät ja riisi",
+  "Sides & Drinks": "Lisukkeet ja juomat",
+  "Combos": "Ateriapaketit",
+  "Meal Combos": "Ateriapaketit",
+};
+
+function splitBilingualText(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return { en: "", fi: "" };
+  const parts = text.split(" | ");
+  if (parts.length >= 2) {
+    return { en: parts[0].trim(), fi: parts.slice(1).join(" | ").trim() };
+  }
+  return { en: text, fi: text };
+}
+
+function mergeMenuWithApi(baseGroups, apiItems) {
+  if (!Array.isArray(apiItems) || !apiItems.length) return baseGroups;
+  const byDisplayCode = new Map();
+  for (const row of apiItems) {
+    if (!row || typeof row !== "object") continue;
+    const code = String(row.display_code ?? "").trim();
+    if (code) byDisplayCode.set(code, row);
+  }
+  const matchedCodes = new Set();
+  const nextGroups = baseGroups
+    .map((group) => {
+      const items = [];
+      for (const item of group.items) {
+        const num = (MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id);
+        const code = num != null ? String(num) : "";
+        const apiRow = code ? byDisplayCode.get(code) : null;
+        if (!apiRow) {
+          items.push(item);
+          continue;
+        }
+        matchedCodes.add(code);
+        if (apiRow.is_available === 0 || apiRow.is_available === false) {
+          continue;
+        }
+        const parsedName = splitBilingualText(apiRow.item_name);
+        const parsedDesc = splitBilingualText(apiRow.short_information);
+        const apiPrice = Number(apiRow.price_eur);
+        items.push({
+          ...item,
+          name: parsedName.en || item.name,
+          nameFi: parsedName.fi || item.nameFi,
+          description: parsedDesc.en || item.description,
+          descriptionFi: parsedDesc.fi || item.descriptionFi,
+          price: Number.isFinite(apiPrice) && apiPrice > 0 ? apiPrice : item.price,
+        });
+      }
+      return { ...group, items };
+    })
+    .filter((group) => group.items.length > 0);
+
+  // Append any newly added backend items that are not in the built-in list
+  for (const row of apiItems) {
+    if (!row || row.is_available === 0 || row.is_available === false) continue;
+    const code = String(row.display_code ?? "").trim();
+    if (code && matchedCodes.has(code)) continue;
+    const parsedName = splitBilingualText(row.item_name);
+    const parsedDesc = splitBilingualText(row.short_information);
+    const apiPrice = Number(row.price_eur);
+    if (!parsedName.en || !Number.isFinite(apiPrice)) continue;
+    const catTitle = String(row.main_category || "Menu").trim();
+    const itemId = "api-item-" + (row.item_id ?? code ?? parsedName.en.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+    const newItem = {
+      id: itemId,
+      displayCode: code || String(row.item_id || ""),
+      name: parsedName.en,
+      nameFi: parsedName.fi || parsedName.en,
+      price: apiPrice,
+      description: parsedDesc.en || "",
+      descriptionFi: parsedDesc.fi || parsedDesc.en || "",
+      image: row.image_url || "",
+      allergenCodes: Array.isArray(row.allergen_codes) ? row.allergen_codes : [],
+    };
+    const existingGroup = nextGroups.find((g) => g.title.toLowerCase() === catTitle.toLowerCase());
+    if (existingGroup) {
+      existingGroup.items.push(newItem);
+    } else {
+      nextGroups.push({
+        title: catTitle,
+        titleFi: CATEGORY_FI_MAP[catTitle] || catTitle,
+        items: [newItem],
+      });
+    }
+  }
+  return nextGroups;
+}
+
+function getBusinessDateKey(now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Helsinki",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const d = parts.find((p) => p.type === "day")?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // fallback below
+  }
+  return localDateString(now);
+}
+
+function parseIsoDateKey(key) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || "").trim());
+  if (!match) return null;
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+}
+
+function addDaysIso(key, days) {
+  const dt = parseIsoDateKey(key);
+  if (!dt) return "";
+  dt.setUTCDate(dt.getUTCDate() + days);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateFi(key) {
+  const dt = parseIsoDateKey(key);
+  if (!dt) return key;
+  return `${dt.getUTCDate()}.${dt.getUTCMonth() + 1}.${dt.getUTCFullYear()}`;
+}
+
+function formatDateEn(key) {
+  const dt = parseIsoDateKey(key);
+  if (!dt) return key;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(dt);
+}
+
+function getActiveHolidayCard(settings, todayKey = getBusinessDateKey()) {
+  if (!settings || !settings.enabled) return null;
+  const from = String(settings.from_date || "").trim();
+  const to = String(settings.to_date || "").trim();
+  if (!parseIsoDateKey(from) || !parseIsoDateKey(to) || from > to) return null;
+  if (todayKey < from || todayKey > to) return null;
+  const reopenKey = addDaysIso(to, 1);
+  return {
+    cueFi: String(settings.cue_fi || "Loma").trim() || "Loma",
+    cueEn: String(settings.cue_en || "Vacation").trim() || "Vacation",
+    rangeFi: from === to ? formatDateFi(from) : `${formatDateFi(from)}–${formatDateFi(to)}`,
+    rangeEn: from === to ? formatDateEn(from) : `${formatDateEn(from)} – ${formatDateEn(to)}`,
+    reopenFi: formatDateFi(reopenKey),
+    reopenEn: formatDateEn(reopenKey),
+  };
+}
+
+function parseTimeToMinutes(raw) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(raw || "").trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function formatMinutes(total) {
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${h}:${String(m).padStart(2, "0")}`;
+}
+
+function getDayHoursWindow(date, openingHoursRows) {
+  if (Array.isArray(openingHoursRows) && openingHoursRows.length) {
+    const dow = date.getDay();
+    const dayKey = dow === 0 ? "sun" : dow === 6 ? "sat" : dow === 5 ? "fri" : "mon_thu";
+    const row = openingHoursRows.find((r) => r && r.day_key === dayKey);
+    if (row) {
+      if (Number(row.is_closed) === 1) {
+        return { closed: true, windows: [] };
+      }
+      const windows = [];
+      if (Number(row.morning_closed) !== 1 && row.morning_open && row.morning_close) {
+        const s = parseTimeToMinutes(row.morning_open);
+        const e = parseTimeToMinutes(row.morning_close);
+        if (s != null && e != null && e > s) windows.push([s, e]);
+      }
+      if (Number(row.evening_closed) !== 1 && row.evening_open && row.evening_close) {
+        const s = parseTimeToMinutes(row.evening_open);
+        const e = parseTimeToMinutes(row.evening_close);
+        if (s != null && e != null && e > s) windows.push([s, e]);
+      }
+      if (!windows.length && row.open_time && row.close_time) {
+        const s = parseTimeToMinutes(row.open_time);
+        const e = parseTimeToMinutes(row.close_time);
+        if (s != null && e != null && e > s) windows.push([s, e]);
+      }
+      if (windows.length) return { closed: false, windows };
+    }
+  }
+  const openH = getOpeningHour(date);
+  return { closed: false, windows: [[openH * 60, 21 * 60]] };
+}
+
 export default function WhatsAppOrderFormPage() {
   const [quantities, setQuantities] = useState({});
   const [choices, setChoices] = useState({});
@@ -102,10 +315,50 @@ export default function WhatsAppOrderFormPage() {
     return () => window.clearInterval(timer);
   }, []);
   const [openCategory, setOpenCategory] = useState(null);
+  const [menuGroups, setMenuGroups] = useState(MENU_GROUPS);
+  const [openingHours, setOpeningHours] = useState(null);
+  const [holidaySettings, setHolidaySettings] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPublicSettings() {
+      const fetchJson = async (endpoint) => {
+        try {
+          const response = await fetch(`${DEFAULT_API_BASE_URL}${endpoint}`, { cache: "no-store" });
+          if (!response.ok) return null;
+          return await response.json();
+        } catch {
+          return null;
+        }
+      };
+      const [holidayData, hoursData, menuData] = await Promise.all([
+        fetchJson("/holiday-settings"),
+        fetchJson("/opening-hours"),
+        fetchJson("/menu"),
+      ]);
+      if (!active) return;
+      if (holidayData && typeof holidayData === "object") {
+        setHolidaySettings(holidayData);
+      }
+      if (Array.isArray(hoursData) && hoursData.length) {
+        setOpeningHours(hoursData);
+      }
+      if (Array.isArray(menuData) && menuData.length) {
+        setMenuGroups(mergeMenuWithApi(MENU_GROUPS, menuData));
+      }
+    }
+    loadPublicSettings();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allItems = useMemo(() => menuGroups.flatMap((group) => group.items), [menuGroups]);
+  const activeHoliday = useMemo(() => getActiveHolidayCard(holidaySettings), [holidaySettings]);
 
   const selectedItems = useMemo(
-    () => ALL_ITEMS.filter((item) => Number(quantities[item.id]) > 0),
-    [quantities],
+    () => allItems.filter((item) => Number(quantities[item.id]) > 0),
+    [allItems, quantities],
   );
   const subtotal = useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.price * Number(quantities[item.id]), 0),
@@ -137,11 +390,19 @@ export default function WhatsAppOrderFormPage() {
       setError("Valitse toivomasi aika. / Please choose your preferred time.");
       return;
     }
-    const openingHour = getOpeningHour(requestedAt);
+    const dayHours = getDayHoursWindow(requestedAt, openingHours);
     const requestedMinutes = requestedAt.getHours() * 60 + requestedAt.getMinutes();
-    if (chosenTime !== null && (requestedMinutes < openingHour * 60 || requestedMinutes >= 21 * 60)) {
-      setError(`Aika ei ole aukioloaikojen sisällä. Tänä päivänä olemme avoinna ${openingHour}:00–21:00. / That time is outside opening hours. We are open ${openingHour}:00–21:00 today.`);
-      return;
+    if (chosenTime !== null) {
+      if (dayHours.closed) {
+        setError("Olemme tänään suljettu. / We are closed today.");
+        return;
+      }
+      const isWithinWindow = dayHours.windows.some(([start, end]) => requestedMinutes >= start && requestedMinutes < end);
+      if (!isWithinWindow) {
+        const rangesText = dayHours.windows.map(([start, end]) => `${formatMinutes(start)}–${formatMinutes(end)}`).join(", ");
+        setError(`Aika ei ole aukioloaikojen sisällä. Tänä päivänä olemme avoinna ${rangesText}. / That time is outside opening hours. We are open ${rangesText} today.`);
+        return;
+      }
     }
     if (!phone) {
       setError("Anna WhatsApp-numerosi. / Please enter your WhatsApp number.");
@@ -167,7 +428,7 @@ export default function WhatsAppOrderFormPage() {
     const finnishDate = requestedAt.toLocaleDateString("fi-FI", dateOptions);
     const englishDate = requestedAt.toLocaleDateString("en-FI", dateOptions);
     const orderLines = selectedItems.flatMap((item, index) => [
-      `${MENU_NUMBERS[item.id]} - ${item.nameFi} / ${item.name}`,
+      `${(MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id)} - ${item.nameFi} / ${item.name}`,
       `   Määrä / Quantity: ${quantities[item.id]}`,
       ...(choices[item.id] ? [`   Valinta / Choice: ${choices[item.id]}`] : []),
       `   Rivisummaa / Line total: ${formatEuro(item.price * Number(quantities[item.id]))}`,
@@ -208,6 +469,20 @@ export default function WhatsAppOrderFormPage() {
           <p className="whatsapp-order-hero-fi" lang="fi">Valitse annokset ja määrät. Lähetä tilaus meille WhatsAppissa.</p>
           <p className="whatsapp-order-hero-en" lang="en">Choose your dishes and quantities, then send your order to us on WhatsApp.</p>
         </div>
+        {activeHoliday ? (
+          <div className="dd-wa-hero-holiday" role="status" aria-live="polite">
+            <div className="dd-wa-hero-holiday-row" lang="fi">
+              <span className="dd-wa-hero-holiday-pill">Keittiö suljettu</span>
+              <span className="dd-wa-hero-holiday-cue">{activeHoliday.cueFi}</span>
+              <span className="dd-wa-hero-holiday-dates">{activeHoliday.rangeFi} · Avoinna {activeHoliday.reopenFi}</span>
+            </div>
+            <div className="dd-wa-hero-holiday-row" lang="en">
+              <span className="dd-wa-hero-holiday-pill">Kitchen Closed</span>
+              <span className="dd-wa-hero-holiday-cue">{activeHoliday.cueEn}</span>
+              <span className="dd-wa-hero-holiday-dates">{activeHoliday.rangeEn} · Reopens {activeHoliday.reopenEn}</span>
+            </div>
+          </div>
+        ) : null}
         <img className="whatsapp-order-hero-logo" src="./images/LOGO.jpeg" alt="Desi Dawat" />
       </div>
 
@@ -242,7 +517,7 @@ export default function WhatsAppOrderFormPage() {
 
       <div className="whatsapp-order-layout">
         <div className="whatsapp-menu-groups">
-          {MENU_GROUPS.map((group) => (
+          {menuGroups.map((group) => (
             <section className="whatsapp-menu-group" key={group.title} aria-labelledby={`whatsapp-group-${group.title}`}>
               <button
                 className="whatsapp-menu-group-heading"
@@ -327,7 +602,7 @@ export default function WhatsAppOrderFormPage() {
               <ul className="whatsapp-cart-list">
                 {selectedItems.map((item) => (
                   <li key={item.id}>
-                    <span>{quantities[item.id]} × {MENU_NUMBERS[item.id]} - {item.nameFi} / {item.name}{choices[item.id] ? ` (${choices[item.id]})` : ""}</span>
+                    <span>{quantities[item.id]} × {(MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id)} - {item.nameFi} / {item.name}{choices[item.id] ? ` (${choices[item.id]})` : ""}</span>
                     <strong>{formatEuro(item.price * Number(quantities[item.id]))}</strong>
                   </li>
                 ))}
