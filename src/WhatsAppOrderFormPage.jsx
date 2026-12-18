@@ -247,6 +247,7 @@ function getActiveHolidayCard(settings, todayKey = getBusinessDateKey()) {
   if (todayKey < from || todayKey > to) return null;
   const reopenKey = addDaysIso(to, 1);
   return {
+    key: from + "_" + to,
     cueFi: String(settings.cue_fi || "Loma").trim() || "Loma",
     cueEn: String(settings.cue_en || "Vacation").trim() || "Vacation",
     rangeFi: from === to ? formatDateFi(from) : `${formatDateFi(from)}–${formatDateFi(to)}`,
@@ -355,6 +356,39 @@ export default function WhatsAppOrderFormPage() {
 
   const allItems = useMemo(() => menuGroups.flatMap((group) => group.items), [menuGroups]);
   const activeHoliday = useMemo(() => getActiveHolidayCard(holidaySettings), [holidaySettings]);
+  const [holidayModalDismissed, setHolidayModalDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!activeHoliday) {
+      setHolidayModalDismissed(false);
+      return;
+    }
+    try {
+      const dismissed = window.sessionStorage.getItem(`dd_holiday_modal_dismissed_${activeHoliday.key}`) === "1";
+      setHolidayModalDismissed(dismissed);
+    } catch {
+      setHolidayModalDismissed(false);
+    }
+  }, [activeHoliday]);
+
+  const dismissHolidayModal = () => {
+    setHolidayModalDismissed(true);
+    if (!activeHoliday) return;
+    try {
+      window.sessionStorage.setItem(`dd_holiday_modal_dismissed_${activeHoliday.key}`, "1");
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  };
+
+  useEffect(() => {
+    if (!activeHoliday || holidayModalDismissed) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") dismissHolidayModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeHoliday, holidayModalDismissed]);
 
   const selectedItems = useMemo(
     () => allItems.filter((item) => Number(quantities[item.id]) > 0),
@@ -462,6 +496,61 @@ export default function WhatsAppOrderFormPage() {
 
   return (
     <section className="whatsapp-order-page" aria-labelledby="whatsapp-order-title">
+      {activeHoliday && !holidayModalDismissed ? (
+        <div
+          className="dd-holiday-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) dismissHolidayModal();
+          }}
+        >
+          <div
+            className="dd-holiday-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dd-holiday-modal-title"
+          >
+            <div className="dd-holiday-modal-bar" aria-hidden="true" />
+            <button
+              type="button"
+              className="dd-holiday-modal-close"
+              onClick={dismissHolidayModal}
+              aria-label="Close / Sulje"
+            >
+              ×
+            </button>
+            <div className="dd-holiday-modal-body">
+              <div className="dd-holiday-modal-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2.5" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </div>
+              <div className="dd-holiday-modal-section" lang="en">
+                <h2 id="dd-holiday-modal-title">Kitchen Closed — {activeHoliday.cueEn}</h2>
+                <p className="dd-holiday-modal-dates">{activeHoliday.rangeEn}</p>
+                <p className="dd-holiday-modal-note">We are taking a short holiday break and will reopen on {activeHoliday.reopenEn}.</p>
+              </div>
+              <hr className="dd-holiday-modal-divider" />
+              <div className="dd-holiday-modal-section" lang="fi">
+                <h3>Keittiö suljettu — {activeHoliday.cueFi}</h3>
+                <p className="dd-holiday-modal-dates">{activeHoliday.rangeFi}</p>
+                <p className="dd-holiday-modal-note">Pidämme lyhyen loman ja avaamme jälleen {activeHoliday.reopenFi}.</p>
+              </div>
+              <button
+                type="button"
+                className="dd-holiday-modal-btn"
+                onClick={dismissHolidayModal}
+              >
+                OK / Sulje
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="whatsapp-order-hero">
         <div className="whatsapp-order-hero-copy">
           <p className="eyebrow">DESI DAWAT · OULU</p>
