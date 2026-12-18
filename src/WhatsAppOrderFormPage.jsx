@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 
 const MENU_GROUPS = [
   {
@@ -319,6 +319,9 @@ export default function WhatsAppOrderFormPage() {
   const [menuGroups, setMenuGroups] = useState(MENU_GROUPS);
   const [openingHours, setOpeningHours] = useState(null);
   const [holidaySettings, setHolidaySettings] = useState(null);
+  const [todaysSpecialItems, setTodaysSpecialItems] = useState([]);
+  const [specialModalDismissed, setSpecialModalDismissed] = useState(false);
+  const [specialIndex, setSpecialIndex] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -332,10 +335,11 @@ export default function WhatsAppOrderFormPage() {
           return null;
         }
       };
-      const [holidayData, hoursData, menuData] = await Promise.all([
+      const [holidayData, hoursData, menuData, specialData] = await Promise.all([
         fetchJson("/holiday-settings"),
         fetchJson("/opening-hours"),
         fetchJson("/menu"),
+        fetchJson("/todays-special"),
       ]);
       if (!active) return;
       if (holidayData && typeof holidayData === "object") {
@@ -346,6 +350,15 @@ export default function WhatsAppOrderFormPage() {
       }
       if (Array.isArray(menuData) && menuData.length) {
         setMenuGroups(mergeMenuWithApi(MENU_GROUPS, menuData));
+      }
+      if (Array.isArray(specialData?.items)) {
+        const shown = specialData.items.filter((entry) => Boolean(entry?.shown));
+        setTodaysSpecialItems(shown);
+        try {
+          if (window.sessionStorage.getItem("dd_wa_special_modal_dismissed") === "1") {
+            setSpecialModalDismissed(true);
+          }
+        } catch {}
       }
     }
     loadPublicSettings();
@@ -370,6 +383,44 @@ export default function WhatsAppOrderFormPage() {
       setHolidayModalDismissed(false);
     }
   }, [activeHoliday]);
+
+  const dismissSpecialModal = () => {
+    setSpecialModalDismissed(true);
+    try {
+      window.sessionStorage.setItem("dd_wa_special_modal_dismissed", "1");
+    } catch {}
+  };
+
+  const activeSpecial = !activeHoliday && todaysSpecialItems.length > 0 && !specialModalDismissed
+    ? todaysSpecialItems[specialIndex % todaysSpecialItems.length]
+    : null;
+
+  const specialDateLabel = useMemo(() => new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date()), []);
+
+  const handleOrderSpecial = (specialItem) => {
+    if (!specialItem) return;
+    const match = allItems.find((it) =>
+      String(it.itemId ?? it.id) === String(specialItem.item_id) ||
+      String(it.name || "").toLowerCase() === String(specialItem.item_name || "").toLowerCase()
+    );
+    if (match) {
+      setQuantity(match.id, Number(quantities[match.id] || 0) + 1);
+    }
+    dismissSpecialModal();
+  };
+
+  const resolveSpecialImage = (url) => {
+    const raw = String(url || "").trim();
+    if (!raw) return "";
+    if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+    const origin = new URL(DEFAULT_API_BASE_URL).origin;
+    return raw.startsWith("/") ? origin + raw : origin + "/" + raw;
+  };
 
   const dismissHolidayModal = () => {
     setHolidayModalDismissed(true);
@@ -546,6 +597,67 @@ export default function WhatsAppOrderFormPage() {
               >
                 OK / Sulje
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {activeSpecial ? (
+        <div
+          className="dd-holiday-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) dismissSpecialModal();
+          }}
+        >
+          <div
+            className="dd-wa-special-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dd-wa-special-title"
+          >
+            <button
+              type="button"
+              className="dd-holiday-modal-close"
+              onClick={dismissSpecialModal}
+              aria-label="Close / Sulje"
+            >
+              ×
+            </button>
+            <div className="dd-wa-special-photo-wrap">
+              {activeSpecial.image_url ? (
+                <img
+                  className="dd-wa-special-photo"
+                  src={resolveSpecialImage(activeSpecial.image_url)}
+                  alt={activeSpecial.item_name}
+                />
+              ) : (
+                <div className="dd-wa-special-photo-fallback" aria-hidden="true">Desi Dawat</div>
+              )}
+            </div>
+            <div className="dd-wa-special-content">
+              <span className="dd-wa-special-badge">TODAY'S SPECIAL</span>
+              <p className="dd-wa-special-date">{specialDateLabel}</p>
+              <h2 id="dd-wa-special-title" className="dd-wa-special-title">{activeSpecial.item_name}</h2>
+              <p className="dd-wa-special-price">{formatEuro(Number(activeSpecial.price_eur) || 0)}</p>
+              <div className="dd-wa-special-actions">
+                <button
+                  type="button"
+                  className="dd-holiday-modal-btn"
+                  onClick={() => handleOrderSpecial(activeSpecial)}
+                >
+                  Order Now
+                </button>
+                {todaysSpecialItems.length > 1 ? (
+                  <button
+                    type="button"
+                    className="dd-wa-special-next"
+                    onClick={() => setSpecialIndex((i) => (i + 1) % todaysSpecialItems.length)}
+                  >
+                    Next ({(specialIndex % todaysSpecialItems.length) + 1}/{todaysSpecialItems.length})
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>
@@ -766,3 +878,4 @@ export default function WhatsAppOrderFormPage() {
     </section>
   );
 }
+

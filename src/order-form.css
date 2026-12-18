@@ -519,39 +519,41 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(34, 14, 16, 0.58);
-  backdrop-filter: blur(2px);
+  background: rgba(28, 12, 14, 0.34);
+  backdrop-filter: blur(1.5px);
 }
 
 .dd-holiday-modal {
   position: relative;
   width: 100%;
-  max-width: 480px;
-  border-radius: 16px;
-  border: 1.5px solid #c79b35;
-  background: #fffaf4;
-  color: #38241d;
-  box-shadow: 0 22px 54px rgba(38, 12, 16, 0.34);
+  max-width: 520px;
+  border-radius: 44px;
+  border: 2px solid #c79b35;
+  background: linear-gradient(145deg, #6b1720 0%, #4d1017 55%, #3b0c12 100%);
+  color: #fffaf4;
+  box-shadow:
+    0 26px 60px rgba(20, 6, 8, 0.52),
+    0 8px 20px rgba(20, 6, 8, 0.32),
+    inset 0 1px 1px rgba(255, 232, 179, 0.35);
   overflow: hidden;
   text-align: center;
 }
 
 .dd-holiday-modal-bar {
-  height: 12px;
-  background: linear-gradient(90deg, #64171d, #7b1e24, #64171d);
+  display: none;
 }
 
 .dd-holiday-modal-close {
   position: absolute;
-  top: 20px;
-  right: 16px;
+  top: 16px;
+  right: 22px;
   width: 34px;
   height: 34px;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #6b4e43;
-  font-size: 1.5rem;
+  color: #f2cf84;
+  font-size: 1.6rem;
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -562,21 +564,21 @@
 
 .dd-holiday-modal-close:hover,
 .dd-holiday-modal-close:focus-visible {
-  background: rgba(123, 30, 36, 0.1);
-  color: #7b1e24;
+  background: rgba(242, 207, 132, 0.16);
+  color: #fffaf4;
   outline: 2px solid #c79b35;
   outline-offset: 2px;
 }
 
 .dd-holiday-modal-body {
-  padding: 24px 28px 28px;
+  padding: 28px 32px 30px;
 }
 
 .dd-holiday-modal-icon {
-  width: 42px;
-  height: 42px;
-  margin: 0 auto 12px;
-  color: #b48324;
+  width: 38px;
+  height: 38px;
+  margin: 0 auto 10px;
+  color: #f2cf84;
 }
 
 .dd-holiday-modal-icon svg {
@@ -587,22 +589,22 @@
 .dd-holiday-modal-section h2,
 .dd-holiday-modal-section h3 {
   margin: 0 0 6px;
-  color: #6f1a22;
+  color: #fffaf4;
   font-family: 'Playfair Display', Georgia, serif;
-  font-size: 1.4rem;
+  font-size: 1.42rem;
   line-height: 1.25;
 }
 
 .dd-holiday-modal-dates {
   margin: 0 0 6px;
   font-weight: 700;
-  color: #2f1f1a;
-  font-size: 1rem;
+  color: #f2cf84;
+  font-size: 1.02rem;
 }
 
 .dd-holiday-modal-note {
   margin: 0;
-  color: #5b4840;
+  color: #f3e0c9;
   font-size: 0.94rem;
   line-height: 1.5;
 }
@@ -611,40 +613,169 @@
   border: 0;
   height: 1px;
   margin: 18px auto;
-  max-width: 78%;
-  background: linear-gradient(90deg, transparent, #c79b35, transparent);
+  max-width: 76%;
+  background: linear-gradient(90deg, transparent, rgba(199, 155, 53, 0.85), transparent);
 }
 
 .dd-holiday-modal-btn {
-  margin-top: 22px;
+  margin-top: 20px;
   min-width: 170px;
   padding: 12px 28px;
   border: 0;
-  border-radius: 10px;
-  background: #7b1e24;
-  color: #fffaf4;
-  font-weight: 700;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f2cf7e 0%, #dfa844 100%);
+  color: #3c0e13;
+  font-weight: 800;
   font-size: 1rem;
   cursor: pointer;
-  transition: background-color 0.16s ease, transform 0.16s ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+  transition: filter 0.16s ease, transform 0.16s ease;
 }
 
 .dd-holiday-modal-btn:hover {
-  background: #5e151a;
+  filter: brightness(1.05);
   transform: translateY(-1px);
 }
 
 .dd-holiday-modal-btn:focus-visible {
-  outline: 2px solid #c79b35;
+  outline: 2px solid #fffaf4;
   outline-offset: 3px;
 }
 
-@media (max-width: 520px) {
-  .dd-holiday-modal-body {
-    padding: 20px 18px 24px;
+/* Today's Special 3D Floating Gold-Rimmed Maroon Card on Netlify Form */
+.dd-wa-special-modal {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  display: grid;
+  grid-template-columns: minmax(220px, 1.05fr) minmax(240px, 1fr);
+  align-items: center;
+  gap: 24px;
+  padding: 22px 30px 22px 22px;
+  border-radius: 999px;
+  border: 2px solid #c79b35;
+  background: linear-gradient(145deg, #6b1720 0%, #4d1017 55%, #3b0c12 100%);
+  color: #fffaf4;
+  box-shadow:
+    0 26px 60px rgba(20, 6, 8, 0.52),
+    0 8px 20px rgba(20, 6, 8, 0.32),
+    inset 0 1px 1px rgba(255, 232, 179, 0.35);
+}
+
+.dd-wa-special-photo-wrap {
+  aspect-ratio: 4 / 3;
+  border-radius: 999px;
+  border: 2px solid rgba(199, 155, 53, 0.85);
+  overflow: hidden;
+  background: #2c0b0f;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.35);
+}
+
+.dd-wa-special-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
+.dd-wa-special-modal:hover .dd-wa-special-photo {
+  transform: scale(1.06);
+}
+
+.dd-wa-special-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #f2cf84;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 1.4rem;
+}
+
+.dd-wa-special-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-right: 14px;
+}
+
+.dd-wa-special-badge {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #e9c168;
+  color: #3d1014;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.dd-wa-special-date {
+  margin: 0;
+  color: #f3e0c9;
+  font-size: 0.94rem;
+}
+
+.dd-wa-special-title {
+  margin: 0;
+  color: #fffaf4;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(1.45rem, 2.6vw, 2.15rem);
+  line-height: 1.15;
+}
+
+.dd-wa-special-price {
+  margin: 0;
+  color: #f2cf84;
+  font-size: 1.38rem;
+  font-weight: 800;
+}
+
+.dd-wa-special-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dd-wa-special-actions .dd-holiday-modal-btn {
+  margin-top: 6px;
+}
+
+.dd-wa-special-next {
+  margin-top: 6px;
+  padding: 10px 16px;
+  border: 1px solid rgba(242, 207, 132, 0.55);
+  border-radius: 999px;
+  background: transparent;
+  color: #f7e4c5;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .dd-holiday-modal {
+    border-radius: 26px;
   }
-  .dd-holiday-modal-section h2,
-  .dd-holiday-modal-section h3 {
-    font-size: 1.22rem;
+  .dd-holiday-modal-body {
+    padding: 22px 20px 24px;
+  }
+  .dd-wa-special-modal {
+    grid-template-columns: 1fr;
+    border-radius: 28px;
+    padding: 18px;
+    gap: 14px;
+    text-align: center;
+  }
+  .dd-wa-special-photo-wrap {
+    border-radius: 20px;
+    max-height: 210px;
+  }
+  .dd-wa-special-content {
+    align-items: center;
+    padding-right: 0;
   }
 }
