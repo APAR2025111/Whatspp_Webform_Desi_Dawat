@@ -39,7 +39,7 @@
 .whatsapp-allergen-key b { color: #0d6970; }
 .whatsapp-allergen-key > small { flex-basis: 100%; margin-top: 1px; color: #786854; font-size: .82rem; }
 .whatsapp-order-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 285px); align-items: stretch; gap: 18px; }
-.whatsapp-menu-groups { display: grid; align-content: stretch; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 20px; min-width: 0; }
+.whatsapp-menu-groups { display: grid; align-content: start; gap: 20px; min-width: 0; }
 .whatsapp-menu-group { padding: 18px; border: 1px solid #e8d9c8; border-radius: 15px; background: #fffdf9; box-shadow: 0 5px 18px rgba(70, 37, 18, .05); }
 .whatsapp-menu-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; padding-bottom: 10px; border-bottom: 1px solid #eadbc9; }
 .whatsapp-menu-group-heading h2 { margin: 0; color: #70232b; font: 700 1.45rem 'Playfair Display', Georgia, serif; }
