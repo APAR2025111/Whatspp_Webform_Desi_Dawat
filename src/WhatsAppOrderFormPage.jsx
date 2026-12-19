@@ -141,6 +141,7 @@ function mergeMenuWithApi(baseGroups, apiItems) {
         const apiPrice = Number(apiRow.price_eur);
         items.push({
           ...item,
+          itemId: apiRow.item_id,
           name: parsedName.en || item.name,
           nameFi: parsedName.fi || item.nameFi,
           description: parsedDesc.en || item.description,
@@ -367,7 +368,79 @@ export default function WhatsAppOrderFormPage() {
     };
   }, []);
 
-  const allItems = useMemo(() => menuGroups.flatMap((group) => group.items), [menuGroups]);
+    const displayedMenuGroups = useMemo(() => {
+    const groups = menuGroups.map((group) => ({
+      ...group,
+      items: Array.isArray(group.items) ? [...group.items] : [],
+    }));
+    const specials = Array.isArray(todaysSpecialItems) ? todaysSpecialItems : [];
+    if (!specials.length || !groups.length) return groups;
+
+    const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
+    const REGULAR_CATEGORIES = ["Curries", "Breads & Rice", "Starters & Drinks", "Combo Meals"];
+    const resolveRegularCategory = (rawCat) => {
+      const c = norm(rawCat);
+      if (!c || c === "today special" || c === "today's special" || c === "todays special") return "Curries";
+      if (c.includes("main dish") || c.includes("curry") || c.includes("curries")) return "Curries";
+      if (c.includes("bread") || c.includes("rice")) return "Breads & Rice";
+      if (c.includes("starter") || c.includes("drink") || c.includes("snack")) return "Starters & Drinks";
+      if (c.includes("combo") || c.includes("meal")) return "Combo Meals";
+      const exact = REGULAR_CATEGORIES.find((cat) => norm(cat) === c);
+      return exact || "Curries";
+    };
+    const resolveImg = (url) => {
+      const raw = String(url || "").trim();
+      if (!raw) return "";
+      if (/^https?:\/\//i.test(raw)) return raw;
+      const origin = typeof DEFAULT_API_BASE_URL === "string" ? DEFAULT_API_BASE_URL.replace(/\/api\/?$/, "") : "";
+      return raw.startsWith("/") ? origin + raw : origin + "/" + raw;
+    };
+
+    specials.forEach((sp, idx) => {
+      if (!sp || sp.shown === false) return;
+      const parsed = splitBilingualText(sp.item_name);
+      const parsedDesc = splitBilingualText(sp.short_information);
+      const targetEn = norm(parsed.en || sp.item_name);
+      const targetFi = norm(parsed.fi || sp.item_name_fi);
+      const targetRaw = norm(sp.item_name);
+      const targetId = sp.item_id != null ? String(sp.item_id) : "";
+
+      const exists = groups.some((group) =>
+        group.items.some((it) => {
+          if (targetId && String(it.itemId ?? it.item_id ?? it.id) === targetId) return true;
+          const nameEn = norm(it.name);
+          const nameFi = norm(it.nameFi);
+          if (nameEn && (nameEn === targetEn || nameEn === targetRaw)) return true;
+          if (nameFi && targetFi && nameFi === targetFi) return true;
+          return false;
+        })
+      );
+      if (exists) return;
+
+      const targetTitle = resolveRegularCategory(sp.main_category || sp.category);
+      const targetGroup = groups.find((g) => norm(g.title) === norm(targetTitle)) || groups[0];
+      const slug = targetEn.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || String(idx + 1);
+      targetGroup.items.push({
+        id: "special-" + String(sp.item_id ?? sp.id ?? slug),
+        itemId: sp.item_id ?? sp.id,
+        name: parsed.en || sp.item_name || "Today's Special",
+        nameFi: parsed.fi || sp.item_name_fi || parsed.en || sp.item_name || "",
+        description: parsedDesc.en || "",
+        descriptionFi: parsedDesc.fi || sp.short_information_fi || parsedDesc.en || "",
+        price: Number(sp.price_eur) || 0,
+        image: resolveImg(sp.image_url),
+        allergenCodes: Array.isArray(sp.allergen_codes)
+          ? sp.allergen_codes
+          : typeof sp.allergen_codes === "string" && sp.allergen_codes.trim()
+            ? sp.allergen_codes.split(",").map((c) => c.trim()).filter(Boolean)
+            : [],
+      });
+    });
+
+    return groups;
+  }, [menuGroups, todaysSpecialItems]);
+
+  const allItems = useMemo(() => displayedMenuGroups.flatMap((group) => group.items), [displayedMenuGroups]);
   const activeHoliday = useMemo(() => getActiveHolidayCard(holidaySettings), [holidaySettings]);
   const [holidayModalDismissed, setHolidayModalDismissed] = useState(false);
 
@@ -404,12 +477,35 @@ export default function WhatsAppOrderFormPage() {
 
   const handleOrderSpecial = (specialItem) => {
     if (!specialItem) return;
-    const match = allItems.find((it) =>
-      String(it.itemId ?? it.id) === String(specialItem.item_id) ||
-      String(it.name || "").toLowerCase() === String(specialItem.item_name || "").toLowerCase()
-    );
+    const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
+    const parsed = splitBilingualText(specialItem.item_name);
+    const targetEn = norm(parsed.en || specialItem.item_name);
+    const targetFi = norm(parsed.fi || specialItem.item_name_fi);
+    const targetRaw = norm(specialItem.item_name);
+    const targetId = specialItem.item_id != null ? String(specialItem.item_id) : "";
+    let matchedGroup = null;
+    let match = null;
+    for (const group of displayedMenuGroups) {
+      const found = group.items.find((it) => {
+        if (targetId && String(it.itemId ?? it.item_id ?? it.id) === targetId) return true;
+        const nameEn = norm(it.name);
+        const nameFi = norm(it.nameFi);
+        if (nameEn && (nameEn === targetEn || nameEn === targetRaw)) return true;
+        if (nameFi && targetFi && nameFi === targetFi) return true;
+        if (nameEn && targetEn && (nameEn.includes(targetEn) || targetEn.includes(nameEn))) return true;
+        return false;
+      });
+      if (found) {
+        matchedGroup = group;
+        match = found;
+        break;
+      }
+    }
     if (match) {
       setQuantity(match.id, Number(quantities[match.id] || 0) + 1);
+      if (matchedGroup) {
+        setOpenCategory(matchedGroup.title);
+      }
     }
     dismissSpecialModal();
   };
@@ -718,7 +814,7 @@ export default function WhatsAppOrderFormPage() {
 
       <div className="whatsapp-order-layout">
         <div className="whatsapp-menu-groups">
-          {menuGroups.map((group) => (
+          {displayedMenuGroups.map((group) => (
             <section className="whatsapp-menu-group" key={group.title} aria-labelledby={`whatsapp-group-${group.title}`}>
               <button
                 className="whatsapp-menu-group-heading"
