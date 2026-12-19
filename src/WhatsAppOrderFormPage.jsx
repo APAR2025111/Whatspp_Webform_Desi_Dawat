@@ -321,6 +321,7 @@ export default function WhatsAppOrderFormPage() {
   const [openingHours, setOpeningHours] = useState(null);
   const [holidaySettings, setHolidaySettings] = useState(null);
   const [todaysSpecialItems, setTodaysSpecialItems] = useState([]);
+  const [specialHoursRows, setSpecialHoursRows] = useState([]);
   const [specialModalDismissed, setSpecialModalDismissed] = useState(false);
   const [specialIndex, setSpecialIndex] = useState(0);
 
@@ -352,6 +353,7 @@ export default function WhatsAppOrderFormPage() {
       if (Array.isArray(menuData) && menuData.length) {
         setMenuGroups(mergeMenuWithApi(MENU_GROUPS, menuData));
       }
+      if (Array.isArray(hoursData)) setSpecialHoursRows(hoursData);
       if (Array.isArray(specialData?.items)) {
         const shown = specialData.items.filter((entry) => Boolean(entry?.shown));
         setTodaysSpecialItems(shown);
@@ -474,6 +476,31 @@ export default function WhatsAppOrderFormPage() {
     day: "numeric",
     year: "numeric",
   }).format(new Date()), []);
+
+  const formatTodayHoursLabel = (hoursList, lang = "en") => {
+    if (!Array.isArray(hoursList) || hoursList.length === 0) return "";
+    const d = new Date().getDay();
+    const key = d === 0 ? "sun" : d === 5 ? "fri" : d === 6 ? "sat" : "mon_thu";
+    const row = hoursList.find((r) => String(r?.day_key || "").toLowerCase() === key);
+    if (!row) return "";
+    if (Number(row.is_closed) === 1) {
+      return lang === "fi" ? "Tänään: Suljettu" : "Today: Closed";
+    }
+    const fmt = (t) => String(t || "").slice(0, 5);
+    const slots = [];
+    if (!Number(row.morning_closed) && row.morning_open && row.morning_close) {
+      slots.push(`${fmt(row.morning_open)}–${fmt(row.morning_close)}`);
+    }
+    if (!Number(row.evening_closed) && row.evening_open && row.evening_close) {
+      slots.push(`${fmt(row.evening_open)}–${fmt(row.evening_close)}`);
+    }
+    if (!slots.length && row.open_time && row.close_time) {
+      slots.push(`${fmt(row.open_time)}–${fmt(row.close_time)}`);
+    }
+    if (!slots.length) return "";
+    return lang === "fi" ? `Avoinna tänään: ${slots.join(" & ")}` : `Open today: ${slots.join(" & ")}`;
+  };
+  const specialHoursLabel = useMemo(() => formatTodayHoursLabel(specialHoursRows, "en"), [specialHoursRows]);
 
   const handleOrderSpecial = (specialItem) => {
     if (!specialItem) return;
@@ -734,6 +761,7 @@ export default function WhatsAppOrderFormPage() {
             <div className="dd-wa-special-content">
               <span className="dd-wa-special-badge">TODAY'S SPECIAL</span>
               <p className="dd-wa-special-date">{specialDateLabel}</p>
+              {specialHoursLabel ? <p className="dd-wa-special-hours" style={{ margin: "2px 0 6px", fontSize: "0.9rem", fontWeight: 600, color: "#f5d78e" }}>{specialHoursLabel}</p> : null}
               <h2 id="dd-wa-special-title" className="dd-wa-special-title">{activeSpecial.item_name}</h2>
               <p className="dd-wa-special-price">{formatEuro(Number(activeSpecial.price_eur) || 0)}</p>
               <div className="dd-wa-special-actions">
