@@ -779,3 +779,80 @@
     padding-right: 0;
   }
 }
+
+/* Compact Today's Special popup + clearly visible close button */
+.dd-wa-special-modal {
+  max-width: 620px;
+  grid-template-columns: minmax(185px, 0.95fr) minmax(210px, 1fr);
+  gap: 18px;
+  padding: 16px 26px 16px 16px;
+}
+
+.dd-wa-special-content {
+  gap: 5px;
+  padding-right: 12px;
+}
+
+.dd-wa-special-badge {
+  padding: 4px 11px;
+  font-size: 0.66rem;
+}
+
+.dd-wa-special-date {
+  font-size: 0.84rem;
+}
+
+.dd-wa-special-hours {
+  font-size: 0.84rem !important;
+  margin: 0 0 2px !important;
+}
+
+.dd-wa-special-title {
+  font-size: clamp(1.18rem, 2vw, 1.52rem);
+  line-height: 1.18;
+}
+
+.dd-wa-special-price {
+  font-size: 1.16rem;
+}
+
+.dd-wa-special-actions .dd-holiday-modal-btn {
+  min-width: 135px;
+  padding: 9px 22px;
+  font-size: 0.9rem;
+  margin-top: 4px;
+}
+
+.dd-wa-special-modal .dd-holiday-modal-close {
+  top: 16px;
+  right: 52px;
+  width: 32px;
+  height: 32px;
+  border: 1.5px solid #f2cf84;
+  background: rgba(58, 9, 17, 0.94);
+  color: #fffaf4;
+  font-size: 1.3rem;
+  font-weight: 700;
+  z-index: 10;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+}
+
+.dd-wa-special-modal .dd-holiday-modal-close:hover,
+.dd-wa-special-modal .dd-holiday-modal-close:focus-visible {
+  background: #7c1826;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .dd-wa-special-modal {
+    max-width: 360px;
+    grid-template-columns: 1fr;
+    border-radius: 24px;
+    padding: 14px;
+    gap: 12px;
+  }
+  .dd-wa-special-modal .dd-holiday-modal-close {
+    top: 12px;
+    right: 12px;
+  }
+}
