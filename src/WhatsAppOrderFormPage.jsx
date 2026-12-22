@@ -627,6 +627,10 @@ export default function WhatsAppOrderFormPage() {
   async function submitToWhatsApp(event) {
     event.preventDefault();
     setError("");
+    if (activeHoliday) {
+      setError(t(`Keittiö on suljettu (${activeHoliday.rangeFi}). Avaamme jälleen ${activeHoliday.reopenFi}.`, `Kitchen is closed (${activeHoliday.rangeEn}). We reopen on ${activeHoliday.reopenEn}.`));
+      return;
+    }
     const form = event.currentTarget;
     if (!selectedItems.length) {
       setError(t("Lisää tilaukseesi vähintään yksi annos.", "Please add at least one menu item to your order."));
@@ -1092,7 +1096,11 @@ export default function WhatsAppOrderFormPage() {
 
             <label className="whatsapp-time-field">
               <span className="whatsapp-label-fi">{t("Toivottu aika", "Preferred time")} <i aria-hidden="true">*</i></span>
-              <input name="order_time" type="time" value={orderTime} onChange={(event) => setChosenTime(event.target.value)} required />
+              {activeHoliday ? (
+                <input name="order_time" type="text" value={t("Ei saatavilla", "Unavailable")} disabled readOnly aria-disabled="true" />
+              ) : (
+                <input name="order_time" type="time" value={orderTime} onChange={(event) => setChosenTime(event.target.value)} required />
+              )}
             </label>
 
             <label>
@@ -1102,12 +1110,12 @@ export default function WhatsAppOrderFormPage() {
           </div>
 
           {error && <p className="whatsapp-order-error" role="alert">{error}</p>}
-          <button className="button whatsapp-submit-button" type="submit" disabled={!selectedItems.length}>
+          <button className="button whatsapp-submit-button" type="submit" disabled={!selectedItems.length || Boolean(activeHoliday)}>
             <svg className="whatsapp-submit-icon" viewBox="0 0 32 32" aria-hidden="true">
               <path d="M16 3.1a12.7 12.7 0 0 0-10.9 19.2L3.4 29l6.9-1.8A12.7 12.7 0 1 0 16 3.1Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <path d="M11.2 9.9c-.3-.7-.7-.7-1-.7h-.8c-.3 0-.8.1-1.2.6-.4.4-1.5 1.5-1.5 3.6s1.5 4.1 1.7 4.4c.2.3 2.9 4.6 7.1 6.2 3.5 1.4 4.2 1.1 5 .9.8-.1 2.5-1 2.9-2.1.4-1 .4-1.9.3-2.1-.1-.2-.4-.3-.9-.6-.5-.2-2.5-1.2-2.9-1.3-.4-.2-.7-.2-.9.2-.3.5-1.1 1.3-1.4 1.6-.3.3-.5.3-1 .1-.5-.2-1.9-.7-3.7-2.3-1.4-1.2-2.3-2.7-2.6-3.2-.3-.5 0-.7.2-.9.2-.2.5-.6.7-.8.2-.3.3-.5.5-.8.2-.3.1-.6 0-.8-.1-.2-.9-2.2-1.2-3Z" fill="currentColor" transform="translate(3 0) scale(.78)" />
             </svg>
-            <span className="whatsapp-submit-label"><span>{t("Jatka WhatsAppiin", "Place order on WhatsApp")}</span></span>
+            <span className="whatsapp-submit-label"><span>{activeHoliday ? t(`Keittiö suljettu (${activeHoliday.cueFi}) ${activeHoliday.rangeFi} · Avataan ${activeHoliday.reopenFi}`, `Kitchen closed (${activeHoliday.cueEn}) ${activeHoliday.rangeEn} · Reopens ${activeHoliday.reopenEn}`) : t("Jatka WhatsAppiin", "Place order on WhatsApp")}</span></span>
           </button>
         </form>
       </div>
