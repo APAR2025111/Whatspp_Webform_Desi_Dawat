@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 const MENU_GROUPS = [
   {
@@ -82,9 +82,30 @@ function getOpeningHour(date) {
   return [0, 6].includes(date.getDay()) ? 16 : 19;
 }
 
-function getDefaultOrderTime(now = new Date()) {
+function formatMinutesHHMM(totalMinutes) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const h = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const m = String(clamped % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function getDefaultOrderTime(now = new Date(), openingHoursRows = null) {
   const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
-  return oneHourFromNow.toTimeString().slice(0, 5);
+  const candidateMin = oneHourFromNow.getHours() * 60 + oneHourFromNow.getMinutes();
+  const dayHours = getDayHoursWindow(now, openingHoursRows);
+
+  if (dayHours && !dayHours.closed && Array.isArray(dayHours.windows) && dayHours.windows.length > 0) {
+    const matching = dayHours.windows.find(([openMin, closeMin]) => candidateMin <= closeMin);
+    if (matching) {
+      return formatMinutesHHMM(Math.max(candidateMin, matching[0]));
+    }
+    const last = dayHours.windows[dayHours.windows.length - 1];
+    return formatMinutesHHMM(last[1]);
+  }
+
+  const fallbackOpenMin = [0, 6].includes(now.getDay()) ? 16 * 60 : 19 * 60;
+  const fallbackCloseMin = 21 * 60;
+  return formatMinutesHHMM(Math.min(fallbackCloseMin, Math.max(candidateMin, fallbackOpenMin)));
 }
 
 
@@ -303,22 +324,47 @@ function getDayHoursWindow(date, openingHoursRows) {
 }
 
 export default function WhatsAppOrderFormPage() {
+  const [lang, setLang] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("dd_wa_lang");
+      if (saved === "en" || saved === "fi") return saved;
+    } catch {}
+    return "fi";
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("dd_wa_lang", lang);
+    } catch {}
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+  const t = (fi, en) => (lang === "fi" ? fi : en);
   const [quantities, setQuantities] = useState({});
   const [choices, setChoices] = useState({});
   const [fulfilment, setFulfilment] = useState("pickup");
   const [error, setError] = useState("");
   const [openInfoPanel, setOpenInfoPanel] = useState(null);
+  const [showDirectDeliveryModal, setShowDirectDeliveryModal] = useState(false);
+
+  useEffect(() => {
+    if (!showDirectDeliveryModal) return;
+    const onKeyDown = (event) => { if (event.key === "Escape") setShowDirectDeliveryModal(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showDirectDeliveryModal]);
   const [selectedAllergenCode, setSelectedAllergenCode] = useState(null);
+  const [openingHours, setOpeningHours] = useState(null);
   const [chosenTime, setChosenTime] = useState(null);
   const [defaultTime, setDefaultTime] = useState(() => getDefaultOrderTime());
   const orderTime = chosenTime ?? defaultTime;
   useEffect(() => {
-    const timer = window.setInterval(() => setDefaultTime(getDefaultOrderTime()), 1000);
+    setDefaultTime(getDefaultOrderTime(new Date(), openingHours));
+    const timer = window.setInterval(() => setDefaultTime(getDefaultOrderTime(new Date(), openingHours)), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [openingHours]);
   const [openCategory, setOpenCategory] = useState(null);
   const [menuGroups, setMenuGroups] = useState(MENU_GROUPS);
-  const [openingHours, setOpeningHours] = useState(null);
   const [holidaySettings, setHolidaySettings] = useState(null);
   const [todaysSpecialItems, setTodaysSpecialItems] = useState([]);
   const [specialHoursRows, setSpecialHoursRows] = useState([]);
@@ -470,12 +516,12 @@ export default function WhatsAppOrderFormPage() {
     ? todaysSpecialItems[specialIndex % todaysSpecialItems.length]
     : null;
 
-  const specialDateLabel = useMemo(() => new Intl.DateTimeFormat("en-US", {
+  const specialDateLabel = useMemo(() => new Intl.DateTimeFormat(lang === "fi" ? "fi-FI" : "en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
     year: "numeric",
-  }).format(new Date()), []);
+  }).format(new Date()), [lang]);
 
   const formatTodayHoursLabel = (hoursList, lang = "en") => {
     if (!Array.isArray(hoursList) || hoursList.length === 0) return "";
@@ -500,7 +546,7 @@ export default function WhatsAppOrderFormPage() {
     if (!slots.length) return "";
     return lang === "fi" ? `Avoinna tänään: ${slots.join(" & ")}` : `Open today: ${slots.join(" & ")}`;
   };
-  const specialHoursLabel = useMemo(() => formatTodayHoursLabel(specialHoursRows, "en"), [specialHoursRows]);
+  const specialHoursLabel = useMemo(() => formatTodayHoursLabel(specialHoursRows, lang), [specialHoursRows, lang]);
 
   const handleOrderSpecial = (specialItem) => {
     if (!specialItem) return;
@@ -578,12 +624,12 @@ export default function WhatsAppOrderFormPage() {
     setQuantities((current) => ({ ...current, [id]: quantity }));
   }
 
-  function submitToWhatsApp(event) {
+  async function submitToWhatsApp(event) {
     event.preventDefault();
     setError("");
     const form = event.currentTarget;
     if (!selectedItems.length) {
-      setError("Lisää tilaukseesi vähintään yksi annos. / Please add at least one menu item to your order.");
+      setError(t("Lisää tilaukseesi vähintään yksi annos.", "Please add at least one menu item to your order."));
       return;
     }
 
@@ -592,32 +638,32 @@ export default function WhatsAppOrderFormPage() {
     const now = new Date();
     const defaultDate = new Date(now.getTime() + 60 * 60 * 1000);
     const date = localDateString(chosenTime === null ? defaultDate : now);
-    const time = chosenTime === null ? getDefaultOrderTime(now) : String(values.get("order_time") || "");
+    const time = chosenTime === null ? getDefaultOrderTime(now, openingHours) : String(values.get("order_time") || "");
     const requestedAt = new Date(`${date}T${time}`);
     if (!time || Number.isNaN(requestedAt.getTime())) {
-      setError("Valitse toivomasi aika. / Please choose your preferred time.");
+      setError(t("Valitse toivomasi aika.", "Please choose your preferred time."));
       return;
     }
     const dayHours = getDayHoursWindow(requestedAt, openingHours);
     const requestedMinutes = requestedAt.getHours() * 60 + requestedAt.getMinutes();
     if (chosenTime !== null) {
       if (dayHours.closed) {
-        setError("Olemme tänään suljettu. / We are closed today.");
+        setError(t("Olemme tänään suljettu.", "We are closed today."));
         return;
       }
       const isWithinWindow = dayHours.windows.some(([start, end]) => requestedMinutes >= start && requestedMinutes < end);
       if (!isWithinWindow) {
         const rangesText = dayHours.windows.map(([start, end]) => `${formatMinutes(start)}–${formatMinutes(end)}`).join(", ");
-        setError(`Aika ei ole aukioloaikojen sisällä. Tänä päivänä olemme avoinna ${rangesText}. / That time is outside opening hours. We are open ${rangesText} today.`);
+        setError(t(`Aika ei ole aukioloaikojen sisällä. Tänä päivänä olemme avoinna ${rangesText}.`, `That time is outside opening hours. We are open ${rangesText} today.`));
         return;
       }
     }
     if (!phone) {
-      setError("Anna WhatsApp-numerosi. / Please enter your WhatsApp number.");
+      setError(t("Anna WhatsApp-numerosi.", "Please enter your WhatsApp number."));
       return;
     }
     if (fulfilment === "delivery" && !String(values.get("delivery_address") || "").trim()) {
-      setError("Anna toimitusosoite. / Please enter the delivery address.");
+      setError(t("Anna toimitusosoite.", "Please enter the delivery address."));
       return;
     }
     const missingChoice = selectedItems.find((item) => item.choices && !choices[item.id]);
@@ -625,7 +671,7 @@ export default function WhatsAppOrderFormPage() {
       const isDrinkChoice = missingChoice.id === "soft-drinks";
       const finnishPrompt = isDrinkChoice ? "Valitse juoma" : "Valitse curry";
       const englishPrompt = isDrinkChoice ? "Please choose a drink" : "Please choose a curry";
-      setError(`${finnishPrompt} tuotteelle ${missingChoice.nameFi} / ${englishPrompt} for ${missingChoice.name}.`);
+      setError(t(`${finnishPrompt} tuotteelle ${missingChoice.nameFi}.`, `${englishPrompt} for ${missingChoice.name}.`));
       document.getElementById(`combo-choice-${missingChoice.id}`)?.focus();
       return;
     }
@@ -633,37 +679,106 @@ export default function WhatsAppOrderFormPage() {
     const address = String(values.get("delivery_address") || "").trim();
     const allergies = String(values.get("allergies") || "").trim();
     const dateOptions = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
-    const finnishDate = requestedAt.toLocaleDateString("fi-FI", dateOptions);
-    const englishDate = requestedAt.toLocaleDateString("en-FI", dateOptions);
-    const orderLines = selectedItems.flatMap((item, index) => [
-      `${(MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id)} - ${item.nameFi} / ${item.name}`,
-      `   Määrä / Quantity: ${quantities[item.id]}`,
-      ...(choices[item.id] ? [`   Valinta / Choice: ${choices[item.id]}`] : []),
-      `   Rivisummaa / Line total: ${formatEuro(item.price * Number(quantities[item.id]))}`,
+    const formattedDate = requestedAt.toLocaleDateString(lang === "fi" ? "fi-FI" : "en-FI", dateOptions);
+    const orderLines = selectedItems.flatMap((item) => [
+      `${(MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id)} - ${t(item.nameFi || item.name, item.name)}`,
+      `   ${t("Määrä", "Quantity")}: ${quantities[item.id]}`,
+      ...(choices[item.id] ? [`   ${t("Valinta", "Choice")}: ${choices[item.id]}`] : []),
+      `   ${t("Rivisumma", "Line total")}: ${formatEuro(item.price * Number(quantities[item.id]))}`,
     ]);
     const message = [
-      "*DESI DAWAT — TILAUS / ORDER REQUEST*",
+      t("*DESI DAWAT — TILAUS*", "*DESI DAWAT — ORDER REQUEST*"),
       "",
-      "*ASIAKAS / CUSTOMER*",
-      `WhatsApp-numero / WhatsApp number: ${phone}`,
+      t("*ASIAKAS*", "*CUSTOMER*"),
+      ...(String(values.get("customer_name") || "").trim() ? [`${t("Nimi", "Name")}: ${String(values.get("customer_name") || "").trim()}`] : []),
+      `${t("WhatsApp-numero", "WhatsApp number")}: ${phone}`,
       "",
-      "*TILAUSTAPA / FULFILMENT*",
-      fulfilment === "pickup" ? "Nouto / Pickup" : "Kotiinkuljetus / Home delivery",
-      ...(fulfilment === "delivery" && address ? [`Osoite / Address: ${address}`] : []),
-      `Päivä / Date: ${finnishDate} / ${englishDate}`,
-      `Toivottu aika / Preferred time: ${time}`,
+      t("*TILAUSTAPA*", "*FULFILMENT*"),
+      fulfilment === "pickup" ? t("Nouto", "Pickup") : t("Kotiinkuljetus", "Home delivery"),
+      ...(fulfilment === "delivery" && address ? [`${t("Osoite", "Address")}: ${address}`] : []),
+      `${t("Päivä", "Date")}: ${formattedDate}`,
+      `${t("Toivottu aika", "Preferred time")}: ${time}`,
       "",
-      "*TUOTTEET / ORDER ITEMS*",
+      t("*TUOTTEET*", "*ORDER ITEMS*"),
       ...orderLines,
       "",
-      "*HINTAYHTEENVETO / PRICE SUMMARY*",
-      `Valitut tuotteet / Selected items: ${selectedItems.reduce((sum, item) => sum + Number(quantities[item.id]), 0)}`,
-      `Yhteensä / Total: ${formatEuro(subtotal)}`,
-      ...(fulfilment === "delivery" ? ["Toimitusmaksu vahvistetaan WhatsAppissa / Delivery fee will be confirmed on WhatsApp"] : []),
-      ...(allergies ? ["", "*RUOKA-ALLERGIAT / FOOD ALLERGIES*", allergies] : []),
+      t("*HINTAYHTEENVETO*", "*PRICE SUMMARY*"),
+      `${t("Valitut tuotteet", "Selected items")}: ${selectedItems.reduce((sum, item) => sum + Number(quantities[item.id]), 0)}`,
+      `${t("Yhteensä", "Total")}: ${formatEuro(subtotal)}`,
+      ...(fulfilment === "delivery" ? [t("Toimitusmaksu vahvistetaan WhatsAppissa", "Delivery fee will be confirmed on WhatsApp")] : []),
+      ...(allergies ? ["", t("*RUOKA-ALLERGIAT*", "*FOOD ALLERGIES*"), allergies] : []),
       "",
-      "Vahvistathan tilauksen. / Please confirm the order.",
+      t("Vahvistathan tilauksen.", "Please confirm the order."),
     ].join("\n");
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      try {
+        let apiMenuRows = null;
+        const needsLookup = selectedItems.some((item) => !Number.isInteger(Number(item.itemId ?? item.item_id)));
+        if (needsLookup) {
+          const menuRes = await fetch(`${DEFAULT_API_BASE_URL}/menu`, { signal: controller.signal });
+          if (menuRes.ok) {
+            const parsed = await menuRes.json();
+            apiMenuRows = Array.isArray(parsed) ? parsed : [];
+          }
+        }
+        const normName = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
+        const orderItems = [];
+        for (const item of selectedItems) {
+          let itemId = Number(item.itemId ?? item.item_id);
+          if (!Number.isInteger(itemId) && Array.isArray(apiMenuRows)) {
+            const code = String(MENU_NUMBERS[item.id] ?? item.displayCode ?? "").trim();
+            const targetEn = normName(item.name);
+            const targetFi = normName(item.nameFi);
+            const matched = apiMenuRows.find((row) => {
+              if (!row) return false;
+              if (code && String(row.display_code ?? "").trim() === code) return true;
+              const parsed = splitBilingualText(row.item_name);
+              const rowEn = normName(parsed.en || row.item_name);
+              const rowFi = normName(parsed.fi);
+              return (targetEn && rowEn === targetEn) || (targetFi && rowFi === targetFi);
+            });
+            if (matched) itemId = Number(matched.item_id);
+          }
+          const qty = Number(quantities[item.id]);
+          if (Number.isInteger(itemId) && itemId > 0 && Number.isInteger(qty) && qty >= 1) {
+            orderItems.push({ item_id: itemId, quantity: qty });
+          }
+        }
+        if (orderItems.length > 0) {
+          const rawName = String(values.get("customer_name") || "").trim();
+          const customerName = rawName.length >= 2 && rawName.length <= 120 && /^[\p{L}\p{M}\s'-]+$/u.test(rawName) ? rawName : "WhatsApp Customer";
+          const choiceNotes = selectedItems.filter((item) => choices[item.id]).map((item) => `${item.name}: ${choices[item.id]}`);
+          const noteParts = [];
+          if (choiceNotes.length) noteParts.push(`Choices: ${choiceNotes.join(", ")}`);
+          if (allergies) noteParts.push(`Notes/Allergies: ${allergies}`);
+          const customerNotes = (noteParts.length ? `[WhatsApp Form] ${noteParts.join(" | ")}` : "[WhatsApp Form]").slice(0, 1000);
+          const orderPayload = {
+            customer_name: customerName,
+            customer_phone: phone,
+            order_type: fulfilment === "delivery" ? "delivery" : "takeaway",
+            payment_method: "pay_on_delivery",
+            ...(fulfilment === "delivery" ? { delivery_address: address } : {}),
+            preferred_date: date,
+            preferred_time: String(time || "").trim().slice(0, 5),
+            customer_notes: customerNotes,
+            items: orderItems,
+          };
+          await fetch(`${DEFAULT_API_BASE_URL}/orders`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(orderPayload),
+            signal: controller.signal,
+          });
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch {
+      // Never block opening WhatsApp if backend sync fails or times out.
+    }
 
     window.location.assign(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`);
   }
@@ -702,23 +817,17 @@ export default function WhatsAppOrderFormPage() {
                   <line x1="3" y1="10" x2="21" y2="10" />
                 </svg>
               </div>
-              <div className="dd-holiday-modal-section" lang="en">
-                <h2 id="dd-holiday-modal-title">Kitchen Closed — {activeHoliday.cueEn}</h2>
-                <p className="dd-holiday-modal-dates">{activeHoliday.rangeEn}</p>
-                <p className="dd-holiday-modal-note">We are taking a short holiday break and will reopen on {activeHoliday.reopenEn}.</p>
-              </div>
-              <hr className="dd-holiday-modal-divider" />
-              <div className="dd-holiday-modal-section" lang="fi">
-                <h3>Keittiö suljettu — {activeHoliday.cueFi}</h3>
-                <p className="dd-holiday-modal-dates">{activeHoliday.rangeFi}</p>
-                <p className="dd-holiday-modal-note">Pidämme lyhyen loman ja avaamme jälleen {activeHoliday.reopenFi}.</p>
+              <div className="dd-holiday-modal-section" lang={lang}>
+                <h2 id="dd-holiday-modal-title">{lang === "fi" ? `Keittiö suljettu — ${activeHoliday.cueFi}` : `Kitchen Closed — ${activeHoliday.cueEn}`}</h2>
+                <p className="dd-holiday-modal-dates">{lang === "fi" ? activeHoliday.rangeFi : activeHoliday.rangeEn}</p>
+                <p className="dd-holiday-modal-note">{lang === "fi" ? `Pidämme lyhyen loman ja avaamme jälleen ${activeHoliday.reopenFi}.` : `We are taking a short holiday break and will reopen on ${activeHoliday.reopenEn}.`}</p>
               </div>
               <button
                 type="button"
                 className="dd-holiday-modal-btn"
                 onClick={dismissHolidayModal}
               >
-                OK / Sulje
+                {t("Sulje", "OK")}
               </button>
             </div>
           </div>
@@ -759,10 +868,10 @@ export default function WhatsAppOrderFormPage() {
               )}
             </div>
             <div className="dd-wa-special-content">
-              <span className="dd-wa-special-badge">TODAY'S SPECIAL</span>
+              <span className="dd-wa-special-badge">{t("PÄIVÄN ERIKOISANNOS", "TODAY'S SPECIAL")}</span>
               <p className="dd-wa-special-date">{specialDateLabel}</p>
               {specialHoursLabel ? <p className="dd-wa-special-hours" style={{ margin: "2px 0 6px", fontSize: "0.9rem", fontWeight: 600, color: "#f5d78e" }}>{specialHoursLabel}</p> : null}
-              <h2 id="dd-wa-special-title" className="dd-wa-special-title">{activeSpecial.item_name}</h2>
+              <h2 id="dd-wa-special-title" className="dd-wa-special-title">{t(activeSpecial.item_name_fi || splitBilingualName(activeSpecial.item_name).fi || activeSpecial.item_name, splitBilingualName(activeSpecial.item_name).en || activeSpecial.item_name)}</h2>
               <p className="dd-wa-special-price">{formatEuro(Number(activeSpecial.price_eur) || 0)}</p>
               <div className="dd-wa-special-actions">
                 <button
@@ -770,7 +879,7 @@ export default function WhatsAppOrderFormPage() {
                   className="dd-holiday-modal-btn"
                   onClick={() => handleOrderSpecial(activeSpecial)}
                 >
-                  Order Now
+                  {t("Tilaa nyt", "Order Now")}
                 </button>
                 {todaysSpecialItems.length > 1 ? (
                   <button
@@ -778,7 +887,7 @@ export default function WhatsAppOrderFormPage() {
                     className="dd-wa-special-next"
                     onClick={() => setSpecialIndex((i) => (i + 1) % todaysSpecialItems.length)}
                   >
-                    Next ({(specialIndex % todaysSpecialItems.length) + 1}/{todaysSpecialItems.length})
+                    {t("Seuraava", "Next")} ({(specialIndex % todaysSpecialItems.length) + 1}/{todaysSpecialItems.length})
                   </button>
                 ) : null}
               </div>
@@ -790,31 +899,54 @@ export default function WhatsAppOrderFormPage() {
       <div className="whatsapp-order-hero">
         <div className="whatsapp-order-hero-copy">
           <p className="eyebrow">DESI DAWAT · OULU</p>
-          <h1 id="whatsapp-order-title"><span lang="fi">Tilaa ruokalistalta</span><span lang="en">Order from our menu</span></h1>
-          <p className="whatsapp-order-hero-fi" lang="fi">Valitse annokset ja määrät. Lähetä tilaus meille WhatsAppissa.</p>
-          <p className="whatsapp-order-hero-en" lang="en">Choose your dishes and quantities, then send your order to us on WhatsApp.</p>
+          <h1 id="whatsapp-order-title">{t("Tilaa ruokalistalta", "Order from our menu")}</h1>
+          <p className="whatsapp-order-hero-en">{t("Valitse annokset ja määrät. Lähetä tilaus meille WhatsAppissa.", "Choose your dishes and quantities, then send your order to us on WhatsApp.")}</p>
         </div>
         {activeHoliday ? (
           <div className="dd-wa-hero-holiday" role="status" aria-live="polite">
-            <div className="dd-wa-hero-holiday-row" lang="fi">
-              <span className="dd-wa-hero-holiday-pill">Keittiö suljettu</span>
-              <span className="dd-wa-hero-holiday-cue">{activeHoliday.cueFi}</span>
-              <span className="dd-wa-hero-holiday-dates">{activeHoliday.rangeFi} · Avoinna {activeHoliday.reopenFi}</span>
-            </div>
-            <div className="dd-wa-hero-holiday-row" lang="en">
-              <span className="dd-wa-hero-holiday-pill">Kitchen Closed</span>
-              <span className="dd-wa-hero-holiday-cue">{activeHoliday.cueEn}</span>
-              <span className="dd-wa-hero-holiday-dates">{activeHoliday.rangeEn} · Reopens {activeHoliday.reopenEn}</span>
+            <div className="dd-wa-hero-holiday-row" lang={lang}>
+              <span className="dd-wa-hero-holiday-pill">{t("Keittiö suljettu", "Kitchen Closed")}</span>
+              <span className="dd-wa-hero-holiday-cue">{lang === "fi" ? activeHoliday.cueFi : activeHoliday.cueEn}</span>
+              <span className="dd-wa-hero-holiday-dates">{lang === "fi" ? `${activeHoliday.rangeFi} · Avoinna ${activeHoliday.reopenFi}` : `${activeHoliday.rangeEn} · Reopens ${activeHoliday.reopenEn}`}</span>
             </div>
           </div>
         ) : null}
-        <img className="whatsapp-order-hero-logo" src="./images/LOGO.jpeg" alt="Desi Dawat" />
+        <button
+          type="button"
+          className="dd-wa-direct-callout"
+          onClick={() => setShowDirectDeliveryModal(true)}
+          aria-haspopup="dialog"
+        >
+          <span className="dd-wa-direct-callout-title">{t("Keittiöstämme suoraan kotiovellesi", "Directly from our kitchen to your doorstep")}</span>
+          <span className="dd-wa-direct-callout-link">{t("Lue lisää ↗", "Learn more ↗")}</span>
+        </button>
+        <div className="dd-wa-hero-right">
+          <div className="dd-wa-lang-switch" role="group" aria-label={t("Kieli", "Language")}>
+            <button
+              type="button"
+              className={`dd-wa-lang-btn${lang === "fi" ? " is-active" : ""}`}
+              aria-pressed={lang === "fi"}
+              onClick={() => setLang("fi")}
+            >
+              Suomi
+            </button>
+            <button
+              type="button"
+              className={`dd-wa-lang-btn${lang === "en" ? " is-active" : ""}`}
+              aria-pressed={lang === "en"}
+              onClick={() => setLang("en")}
+            >
+              English
+            </button>
+          </div>
+          <img className="whatsapp-order-hero-logo" src="./images/LOGO-160-v2.jpg" alt="Desi Dawat" />
+        </div>
       </div>
 
       <div className="whatsapp-order-info">
         <div className="whatsapp-info-tabs" role="group" aria-label="Order information">
           <button id="whatsapp-info-button-delivery" className={`whatsapp-info-tab${openInfoPanel === "delivery" ? " is-active" : ""}`} type="button" aria-expanded={openInfoPanel === "delivery"} aria-controls="whatsapp-info-panel-delivery" onClick={() => setOpenInfoPanel((current) => current === "delivery" ? null : "delivery")}>
-            <span className="whatsapp-info-tab-label"><span lang="fi">Toimitusmaksut</span><span lang="en">Delivery charges</span></span><span className="whatsapp-info-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+            <span className="whatsapp-info-tab-label"><span>{t("Toimitusmaksut", "Delivery charges")}</span></span><span className="whatsapp-info-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
           </button>
         </div>
 
@@ -822,19 +954,19 @@ export default function WhatsAppOrderFormPage() {
           <div className="whatsapp-delivery-guide">
             <div className="whatsapp-info-panel-heading">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 10h4l3 4v3h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="18" cy="18" r="1.8"/></svg>
-              <div><span lang="fi">Toimitusmaksut</span><span lang="en">Delivery charges</span></div>
+              <div><span>{t("Toimitusmaksut", "Delivery charges")}</span></div>
             </div>
             <p className="whatsapp-delivery-reference">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></svg>
-              <span>Lähtöpaikka: Lidl Pateniemen myymälä / Distance reference: Lidl Store, Pateniemi</span>
+              <span>{t("Lähtöpaikka: Lidl Pateniemen myymälä", "Distance reference: Lidl Store, Pateniemi")}</span>
             </p>
             <div className="whatsapp-delivery-rates">
-              <div><strong>Enintään 3 km / Up to 3 km</strong><span>2 € alle 15 € tilauksille, muuten maksuton / €2 under €15, otherwise free</span></div>
-              <div><strong>Yli 3–7 km / Over 3–7 km</strong><span>3,50 € / €3.50 toimitusmaksu / delivery fee</span></div>
-              <div><strong>Yli 7–15 km / Over 7–15 km</strong><span>6 € toimitusmaksu / €6 delivery fee</span></div>
-              <div><strong>Yli 75 € tilaukset / Orders over €75</strong><span>Maksuton toimitus / Free delivery</span></div>
+              <div><strong>{t("Enintään 3 km", "Up to 3 km")}</strong><span>{t("2 € alle 15 € tilauksille, muuten maksuton", "€2 under €15, otherwise free")}</span></div>
+              <div><strong>{t("Yli 3–7 km", "Over 3–7 km")}</strong><span>{t("3,50 € toimitusmaksu", "€3.50 delivery fee")}</span></div>
+              <div><strong>{t("Yli 7–15 km", "Over 7–15 km")}</strong><span>{t("6 € toimitusmaksu", "€6 delivery fee")}</span></div>
+              <div><strong>{t("Yli 75 € tilaukset", "Orders over €75")}</strong><span>{t("Maksuton toimitus", "Free delivery")}</span></div>
             </div>
-            <p className="whatsapp-delivery-confirmation">Vahvistamme toimitusmaksun WhatsAppissa. / We will confirm the delivery fee on WhatsApp.</p>
+            <p className="whatsapp-delivery-confirmation">{t("Vahvistamme toimitusmaksun WhatsAppissa.", "We will confirm the delivery fee on WhatsApp.")}</p>
           </div>
         </section>
 
@@ -852,10 +984,9 @@ export default function WhatsAppOrderFormPage() {
                 onClick={() => setOpenCategory((current) => current === group.title ? null : group.title)}
               >
                 <span className="whatsapp-menu-group-title">
-                  <span className="whatsapp-menu-group-title-fi" id={`whatsapp-group-${group.title}`} lang="fi">{group.titleFi}</span>
-                  <span lang="en">{group.title}</span>
+                  <span className="whatsapp-menu-group-title-fi" id={`whatsapp-group-${group.title}`} lang={lang}>{t(group.titleFi, group.title)}</span>
                 </span>
-                <span className="whatsapp-menu-group-count">{group.items.length} tuotetta / items</span>
+                <span className="whatsapp-menu-group-count">{group.items.length} {t("tuotetta", "items")}</span>
                 <span className="whatsapp-category-toggle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg></span>
               </button>
               <div id={`whatsapp-menu-${group.title}`} className="whatsapp-menu-grid" hidden={openCategory !== group.title}>
@@ -875,23 +1006,21 @@ export default function WhatsAppOrderFormPage() {
                       </div>
                       <div className="whatsapp-menu-item-name">
                         <div className="whatsapp-menu-item-names">
-                          <h3 lang="fi">{item.nameFi}</h3>
-                          <span className="whatsapp-menu-item-english" lang="en">{item.name}</span>
+                          <h3 lang={lang}>{t(item.nameFi || item.name, item.name)}</h3>
                         </div>
                       </div>
                       <div className="whatsapp-menu-item-descriptions">
-                        <p lang="fi">{item.descriptionFi}</p>
-                        <p lang="en">{item.description}</p>
+                        <p lang={lang}>{t(item.descriptionFi || item.description, item.description)}</p>
                       </div>
                       {item.choices && Number(quantities[item.id]) > 0 && (
                         <label className="whatsapp-combo-choice" htmlFor={`combo-choice-${item.id}`}>
-                          <span lang="fi">{item.choiceLabelFi || "Valitse curry"}</span><span lang="en">{item.choiceLabelEn || "Choose a curry"}</span>
+                          <span lang={lang}>{t(item.choiceLabelFi || "Valitse curry", item.choiceLabelEn || "Choose a curry")}</span>
                           <select
                             id={`combo-choice-${item.id}`}
                             value={choices[item.id] || ""}
                             onChange={(event) => setChoices((current) => ({ ...current, [item.id]: event.target.value }))}
                           >
-                            <option value="">{item.choiceLabelFi || "Valitse"} / {item.choiceLabelEn || "Choose"}</option>
+                            <option value="">{t(item.choiceLabelFi || "Valitse", item.choiceLabelEn || "Choose")}</option>
                             {item.choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
                           </select>
                         </label>
@@ -920,50 +1049,54 @@ export default function WhatsAppOrderFormPage() {
         <form className="whatsapp-order-checkout" onSubmit={submitToWhatsApp}>
           <div className="whatsapp-cart-summary">
             <div className="whatsapp-cart-heading">
-              <div><p className="eyebrow">TILAUS / YOUR ORDER</p><h2><span lang="fi">Tilausyhteenveto</span><span lang="en">Order summary</span></h2></div>
-              <span>{selectedItems.reduce((sum, item) => sum + Number(quantities[item.id]), 0)} tuotetta / items</span>
+              <div><p className="eyebrow">{t("TILAUS", "YOUR ORDER")}</p><h2>{t("Tilausyhteenveto", "Order summary")}</h2></div>
+              <span>{selectedItems.reduce((sum, item) => sum + Number(quantities[item.id]), 0)} {t("tuotetta", "items")}</span>
             </div>
             {selectedItems.length ? (
               <ul className="whatsapp-cart-list">
                 {selectedItems.map((item) => (
                   <li key={item.id}>
-                    <span>{quantities[item.id]} × {(MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id)} - {item.nameFi} / {item.name}{choices[item.id] ? ` (${choices[item.id]})` : ""}</span>
+                    <span>{quantities[item.id]} × {(MENU_NUMBERS[item.id] ?? item.displayCode ?? item.id)} - {t(item.nameFi || item.name, item.name)}{choices[item.id] ? ` (${choices[item.id]})` : ""}</span>
                     <strong>{formatEuro(item.price * Number(quantities[item.id]))}</strong>
                   </li>
                 ))}
               </ul>
             ) : null}
-            <div className="whatsapp-cart-total"><span>Yhteensä / Total</span><strong>{formatEuro(subtotal)}</strong></div>
+            <div className="whatsapp-cart-total"><span>{t("Yhteensä", "Total")}</span><strong>{formatEuro(subtotal)}</strong></div>
           </div>
 
           <div className="whatsapp-checkout-fields">
-            <h2><span lang="fi">Yhteystietosi</span><span lang="en">Your details</span></h2>
+            <h2>{t("Yhteystietosi", "Your details")}</h2>
+            <label>
+              <span className="whatsapp-label-fi">{t("Nimi", "Name")}</span>
+              <input name="customer_name" type="text" autoComplete="name" maxLength="120" />
+            </label>
             <label className="whatsapp-phone-field">
-              <span className="whatsapp-label-fi">WhatsApp-numero <i aria-hidden="true">*</i></span><span className="whatsapp-label-en">WhatsApp number</span>
+              <span className="whatsapp-label-fi">{t("WhatsApp-numero", "WhatsApp number")} <i aria-hidden="true">*</i></span>
               <input name="customer_phone" type="tel" autoComplete="tel" maxLength="30" required />
             </label>
 
             <fieldset className="whatsapp-fulfilment">
-              <legend><span lang="fi">Nouto vai kotiinkuljetus</span> / <span lang="en">Pickup or delivery</span> <span aria-hidden="true">*</span></legend>
-              <label><input type="radio" name="fulfilment" checked={fulfilment === "pickup"} onChange={() => setFulfilment("pickup")} /><span>Nouto / Pickup</span></label>
-              <label><input type="radio" name="fulfilment" checked={fulfilment === "delivery"} onChange={() => setFulfilment("delivery")} /><span>Kotiinkuljetus / Home delivery</span></label>
+              <legend>{t("Nouto vai kotiinkuljetus", "Pickup or delivery")} <span aria-hidden="true">*</span></legend>
+              <label><input type="radio" name="fulfilment" checked={fulfilment === "pickup"} onChange={() => setFulfilment("pickup")} /><span>{t("Nouto", "Pickup")}</span></label>
+              <label><input type="radio" name="fulfilment" checked={fulfilment === "delivery"} onChange={() => setFulfilment("delivery")} /><span>{t("Kotiinkuljetus", "Home delivery")}</span></label>
             </fieldset>
 
             {fulfilment === "delivery" && (
               <label>
-                <span className="whatsapp-label-fi">Toimitusosoite <i aria-hidden="true">*</i></span><span className="whatsapp-label-en">Delivery address</span>
+                <span className="whatsapp-label-fi">{t("Toimitusosoite", "Delivery address")} <i aria-hidden="true">*</i></span>
                 <textarea name="delivery_address" autoComplete="street-address" rows="2" maxLength="300" required />
-                <small>Toimitus enintään 15 km:n päähän Lidl Pateniemen myymälästä. Vahvistamme maksun. / Delivery is available within 15 km of Lidl Store, Pateniemi. We will confirm the fee.</small>
+                <small>{t("Toimitus enintään 15 km:n päähän Lidl Pateniemen myymälästä. Vahvistamme maksun.", "Delivery is available within 15 km of Lidl Store, Pateniemi. We will confirm the fee.")}</small>
               </label>
             )}
 
             <label className="whatsapp-time-field">
-              <span className="whatsapp-label-fi">Toivottu aika <i aria-hidden="true">*</i></span><span className="whatsapp-label-en">Preferred time</span>
+              <span className="whatsapp-label-fi">{t("Toivottu aika", "Preferred time")} <i aria-hidden="true">*</i></span>
               <input name="order_time" type="time" value={orderTime} onChange={(event) => setChosenTime(event.target.value)} required />
             </label>
 
             <label>
-              <span className="whatsapp-label-fi">Ruoka-allergiat <i className="whatsapp-optional">(vapaaehtoinen)</i></span><span className="whatsapp-label-en">Food allergies <i className="whatsapp-optional">(optional)</i></span>
+              <span className="whatsapp-label-fi">{t("Ruoka-allergiat", "Food allergies")} <i className="whatsapp-optional">{t("(vapaaehtoinen)", "(optional)")}</i></span>
               <input name="allergies" type="text" maxLength="200" />
             </label>
           </div>
@@ -974,7 +1107,7 @@ export default function WhatsAppOrderFormPage() {
               <path d="M16 3.1a12.7 12.7 0 0 0-10.9 19.2L3.4 29l6.9-1.8A12.7 12.7 0 1 0 16 3.1Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <path d="M11.2 9.9c-.3-.7-.7-.7-1-.7h-.8c-.3 0-.8.1-1.2.6-.4.4-1.5 1.5-1.5 3.6s1.5 4.1 1.7 4.4c.2.3 2.9 4.6 7.1 6.2 3.5 1.4 4.2 1.1 5 .9.8-.1 2.5-1 2.9-2.1.4-1 .4-1.9.3-2.1-.1-.2-.4-.3-.9-.6-.5-.2-2.5-1.2-2.9-1.3-.4-.2-.7-.2-.9.2-.3.5-1.1 1.3-1.4 1.6-.3.3-.5.3-1 .1-.5-.2-1.9-.7-3.7-2.3-1.4-1.2-2.3-2.7-2.6-3.2-.3-.5 0-.7.2-.9.2-.2.5-.6.7-.8.2-.3.3-.5.5-.8.2-.3.1-.6 0-.8-.1-.2-.9-2.2-1.2-3Z" fill="currentColor" transform="translate(3 0) scale(.78)" />
             </svg>
-            <span className="whatsapp-submit-label"><span lang="fi">Jatka WhatsAppiin</span><span lang="en">Place order on WhatsApp</span></span>
+            <span className="whatsapp-submit-label"><span>{t("Jatka WhatsAppiin", "Place order on WhatsApp")}</span></span>
           </button>
         </form>
       </div>
@@ -983,23 +1116,66 @@ export default function WhatsAppOrderFormPage() {
         <div className="allergen-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedAllergenCode(null); }}>
           <section className="allergen-dialog" role="dialog" aria-modal="true" aria-labelledby="whatsapp-allergen-dialog-title" onKeyDown={(event) => { if (event.key === "Escape") setSelectedAllergenCode(null); }}>
             <button type="button" className="allergen-dialog-close" aria-label="Close allergen information" autoFocus onClick={() => setSelectedAllergenCode(null)}>×</button>
-            <span className="allergen-dialog-eyebrow">DESI DAWAT · FOOD INFORMATION</span>
-            <h2 id="whatsapp-allergen-dialog-title">Allergen guide / Allergeeniopas</h2>
-            <p className="allergen-dialog-intro">This dish contains the allergen shown below. / Tämä annos sisältää alla mainitun allergeenin.</p>
+            <span className="allergen-dialog-eyebrow">{t("DESI DAWAT · ELINTARVIKETIEDOT", "DESI DAWAT · FOOD INFORMATION")}</span>
+            <h2 id="whatsapp-allergen-dialog-title">{t("Allergeeniopas", "Allergen guide")}</h2>
+            <p className="allergen-dialog-intro">{t("Tämä annos sisältää alla mainitun allergeenin.", "This dish contains the allergen shown below.")}</p>
             <div className="allergen-dialog-list is-detail">
               <article className="allergen-dialog-item">
                 <img src={ALLERGEN_INFO[selectedAllergenCode].icon} alt="" aria-hidden="true" />
                 <div>
                   <strong>{selectedAllergenCode}</strong>
-                  <p><span lang="fi">{ALLERGEN_INFO[selectedAllergenCode].nameFi}</span><span className="allergen-dialog-english" lang="en">{ALLERGEN_INFO[selectedAllergenCode].nameEn}</span></p>
+                  <p lang={lang}>{t(ALLERGEN_INFO[selectedAllergenCode].nameFi, ALLERGEN_INFO[selectedAllergenCode].nameEn)}</p>
                 </div>
               </article>
             </div>
-            <p className="allergen-dialog-note">Ilmoitathan ruoka-allergiasta ennen tilaamista. / Please contact us before ordering if you have a food allergy.</p>
+            <p className="allergen-dialog-note">{t("Ilmoitathan ruoka-allergiasta ennen tilaamista.", "Please contact us before ordering if you have a food allergy.")}</p>
+          </section>
+        </div>
+      )}
+
+      {showDirectDeliveryModal && (
+        <div
+          className="dd-wa-direct-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShowDirectDeliveryModal(false);
+          }}
+        >
+          <section
+            className="dd-wa-direct-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dd-wa-direct-modal-title"
+          >
+            <button
+              type="button"
+              className="dd-wa-direct-modal-close"
+              aria-label="Close"
+              onClick={() => setShowDirectDeliveryModal(false)}
+            >
+              ×
+            </button>
+            <span className="dd-wa-direct-modal-eyebrow">DESI DAWAT · OULU</span>
+            <h2 id="dd-wa-direct-modal-title">{t("Keittiöstämme suoraan kotiovellesi", "Directly from our kitchen to your doorstep")}</h2>
+            <div className="dd-wa-direct-modal-body">
+              {lang === "fi" ? (
+                <p lang="fi">🏠 Toimitamme ruoan suoraan omasta keittiöstämme kotiovellesi ilman välikäsiä tai ylimääräistä käsittelyä. ✨ Näin voimme pitää sekä laadun että hinnat täysin omissa käsissämme, ja jokainen ateria saapuu luoksesi tuoreena juuri sellaisena kuin sen valmistimme. ❤️</p>
+              ) : (
+                <p lang="en">🍛 We deliver straight from our kitchen to your door, with no middlemen or extra handling. That lets us keep both the quality and the prices in our own hands, so every meal reaches you fresh and just the way we made it. ❤️</p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="dd-wa-direct-modal-btn"
+              onClick={() => setShowDirectDeliveryModal(false)}
+            >
+              {t("Sulje", "Close")}
+            </button>
           </section>
         </div>
       )}
     </section>
   );
 }
+
 
