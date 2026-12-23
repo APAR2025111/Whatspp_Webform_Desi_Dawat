@@ -89,6 +89,17 @@ function formatMinutesHHMM(totalMinutes) {
   return `${h}:${m}`;
 }
 
+// Display-only: round an HH:MM time UP to the next 5-minute step for the WhatsApp message text.
+// The time input, validation and backend preferred_time keep the original value.
+function roundTimeUpTo5Min(timeText) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(timeText || "").trim());
+  if (!match) return timeText;
+  const total = Number(match[1]) * 60 + Number(match[2]);
+  const rounded = (Math.ceil(total / 5) * 5) % (24 * 60);
+  const h = String(Math.floor(rounded / 60)).padStart(2, "0");
+  const m = String(rounded % 60).padStart(2, "0");
+  return h + ":" + m;
+}
 function getDefaultOrderTime(now = new Date(), openingHoursRows = null) {
   const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
   const candidateMin = oneHourFromNow.getHours() * 60 + oneHourFromNow.getMinutes();
@@ -705,7 +716,7 @@ export default function WhatsAppOrderFormPage() {
       fulfilment === "pickup" ? t("Nouto", "Pickup") : t("Kotiinkuljetus", "Home delivery"),
       ...(fulfilment === "delivery" && address ? [`${t("Osoite", "Address")}: ${address}`] : []),
       `${t("Päivä", "Date")}: ${formattedDate}`,
-      `${t("Toivottu aika", "Preferred time")}: ${time}`,
+      `${t("Toivottu aika", "Preferred time")}: ${roundTimeUpTo5Min(time)}`,
       "",
       t("*TUOTTEET*", "*ORDER ITEMS*"),
       ...orderLines,
