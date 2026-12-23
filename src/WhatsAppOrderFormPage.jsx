@@ -272,6 +272,8 @@ function getActiveHolidayCard(settings, todayKey = getBusinessDateKey()) {
     key: from + "_" + to,
     cueFi: String(settings.cue_fi || "Loma").trim() || "Loma",
     cueEn: String(settings.cue_en || "Vacation").trim() || "Vacation",
+    greetingFi: typeof settings.greeting_fi === "string" ? settings.greeting_fi.trim().slice(0, 250) : "",
+    greetingEn: typeof settings.greeting_en === "string" ? settings.greeting_en.trim().slice(0, 250) : "",
     rangeFi: from === to ? formatDateFi(from) : `${formatDateFi(from)}–${formatDateFi(to)}`,
     rangeEn: from === to ? formatDateEn(from) : `${formatDateEn(from)} – ${formatDateEn(to)}`,
     reopenFi: formatDateFi(reopenKey),
@@ -322,6 +324,8 @@ function getDayHoursWindow(date, openingHoursRows) {
   const openH = getOpeningHour(date);
   return { closed: false, windows: [[openH * 60, 21 * 60]] };
 }
+
+const GOOGLE_MAPS_REVIEWS_URL = "https://maps.app.goo.gl/m9tC7X394josP3Rr8";
 
 export default function WhatsAppOrderFormPage() {
   const [lang, setLang] = useState(() => {
@@ -822,9 +826,14 @@ export default function WhatsAppOrderFormPage() {
                 </svg>
               </div>
               <div className="dd-holiday-modal-section" lang={lang}>
-                <h2 id="dd-holiday-modal-title">{lang === "fi" ? `Keittiö suljettu — ${activeHoliday.cueFi}` : `Kitchen Closed — ${activeHoliday.cueEn}`}</h2>
+                {(lang === "fi" ? activeHoliday.greetingFi : activeHoliday.greetingEn) ? (
+                  <p className="dd-holiday-modal-greeting">
+                    {lang === "fi" ? activeHoliday.greetingFi : activeHoliday.greetingEn}
+                  </p>
+                ) : null}
+                <h2 id="dd-holiday-modal-title">{lang === "fi" ? (activeHoliday.cueFi ? `Keittiö suljettu (${activeHoliday.cueFi})` : "Keittiö suljettu") : (activeHoliday.cueEn ? `Kitchen Closed (${activeHoliday.cueEn})` : "Kitchen Closed")}</h2>
                 <p className="dd-holiday-modal-dates">{lang === "fi" ? activeHoliday.rangeFi : activeHoliday.rangeEn}</p>
-                <p className="dd-holiday-modal-note">{lang === "fi" ? `Pidämme lyhyen loman ja avaamme jälleen ${activeHoliday.reopenFi}.` : `We are taking a short holiday break and will reopen on ${activeHoliday.reopenEn}.`}</p>
+                <p className="dd-holiday-modal-note">{lang === "fi" ? `Avaamme jälleen ${activeHoliday.reopenFi}.` : `We will reopen on ${activeHoliday.reopenEn}.`}</p>
               </div>
               <button
                 type="button"
@@ -905,6 +914,26 @@ export default function WhatsAppOrderFormPage() {
           <p className="eyebrow">DESI DAWAT · OULU</p>
           <h1 id="whatsapp-order-title">{t("Tilaa ruokalistalta", "Order from our menu")}</h1>
           <p className="whatsapp-order-hero-en">{t("Valitse annokset ja määrät. Lähetä tilaus meille WhatsAppissa.", "Choose your dishes and quantities, then send your order to us on WhatsApp.")}</p>
+          <div className="dd-wa-hero-reviews-row">
+            <a
+              href={GOOGLE_MAPS_REVIEWS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="dd-wa-hero-reviews-badge"
+              aria-label={t("Google-arvosana 5.0 / 5 (14 arvostelua) · Katso Google-arvostelut", "Google rating 5.0 out of 5 (14 reviews) · Read Google reviews")}
+            >
+              <svg className="dd-wa-google-g" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z" />
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3a7.17 7.17 0 0 1-10.67-3.77H1.4v3.09A12 12 0 0 0 12 24Z" />
+                <path fill="#FBBC05" d="M5.39 14.32a7.22 7.22 0 0 1 0-4.64V6.59H1.4a12 12 0 0 0 0 10.82l3.99-3.09Z" />
+                <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.4 6.59l3.99 3.09A7.15 7.15 0 0 1 12 4.75Z" />
+              </svg>
+              <span className="dd-wa-reviews-score">5.0</span>
+              <span className="dd-wa-reviews-stars" aria-hidden="true">★★★★★</span>
+              <span className="dd-wa-reviews-count">(14)</span>
+              <span className="dd-wa-reviews-label">{t("Google-arvostelut", "Google Reviews")}</span>
+            </a>
+          </div>
         </div>
         {activeHoliday ? (
           <div className="dd-wa-hero-holiday" role="status" aria-live="polite">
@@ -920,8 +949,10 @@ export default function WhatsAppOrderFormPage() {
           className="dd-wa-direct-callout"
           onClick={() => setShowDirectDeliveryModal(true)}
           aria-haspopup="dialog"
+          aria-label={t("Lue lisää suorasta toimituksestamme", "Learn more about our direct delivery")}
         >
-          <span className="dd-wa-direct-callout-title">{t("Keittiöstämme suoraan kotiovellesi", "Directly from our kitchen to your doorstep")}</span>
+          <span className="dd-wa-direct-callout-eyebrow">{t("TILAA SUORAAN", "ORDER DIRECTLY")}</span>
+          <span className="dd-wa-direct-callout-title">{t("Keittiöstämme suoraan kotiovellesi", "From Our Kitchen to Your Doorstep")}</span>
           <span className="dd-wa-direct-callout-link">{t("Lue lisää ↗", "Learn more ↗")}</span>
         </button>
         <div className="dd-wa-hero-right">
@@ -930,17 +961,19 @@ export default function WhatsAppOrderFormPage() {
               type="button"
               className={`dd-wa-lang-btn${lang === "fi" ? " is-active" : ""}`}
               aria-pressed={lang === "fi"}
+              aria-label="Suomi"
               onClick={() => setLang("fi")}
             >
-              Suomi
+              FI
             </button>
             <button
               type="button"
               className={`dd-wa-lang-btn${lang === "en" ? " is-active" : ""}`}
               aria-pressed={lang === "en"}
+              aria-label="English"
               onClick={() => setLang("en")}
             >
-              English
+              EN
             </button>
           </div>
           <img className="whatsapp-order-hero-logo" src="./images/LOGO-160-v2.jpg" alt="Desi Dawat" />
@@ -1154,31 +1187,51 @@ export default function WhatsAppOrderFormPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="dd-wa-direct-modal-title"
+            onClick={(event) => event.stopPropagation()}
           >
             <button
               type="button"
               className="dd-wa-direct-modal-close"
-              aria-label="Close"
+              aria-label={t("Sulje", "Close")}
               onClick={() => setShowDirectDeliveryModal(false)}
             >
               ×
             </button>
-            <span className="dd-wa-direct-modal-eyebrow">DESI DAWAT · OULU</span>
-            <h2 id="dd-wa-direct-modal-title">{t("Keittiöstämme suoraan kotiovellesi", "Directly from our kitchen to your doorstep")}</h2>
+            <span className="dd-wa-direct-modal-eyebrow">
+              {t("DESI DAWAT · SUORA TOIMITUS", "DESI DAWAT · DIRECT DELIVERY")}
+            </span>
+            <h2 id="dd-wa-direct-modal-title">
+              {t("🍛 Keittiöstämme suoraan kotiovellesi", "🍛 From Our Kitchen to Your Doorstep")}
+            </h2>
             <div className="dd-wa-direct-modal-body">
-              {lang === "fi" ? (
-                <p lang="fi">🏠 Toimitamme ruoan suoraan omasta keittiöstämme kotiovellesi ilman välikäsiä tai ylimääräistä käsittelyä. ✨ Näin voimme pitää sekä laadun että hinnat täysin omissa käsissämme, ja jokainen ateria saapuu luoksesi tuoreena juuri sellaisena kuin sen valmistimme. ❤️</p>
-              ) : (
-                <p lang="en">🍛 We deliver straight from our kitchen to your door, with no middlemen or extra handling. That lets us keep both the quality and the prices in our own hands, so every meal reaches you fresh and just the way we made it. ❤️</p>
-              )}
+              <p>
+                {t(
+                  "🏠 Toimitamme ruoan suoraan omasta keittiöstämme kotiovellesi ilman välikäsiä tai ylimääräistä käsittelyä.",
+                  "🏠 We deliver straight from our kitchen to your door, with no middlemen or extra handling."
+                )}
+              </p>
+              <p>
+                {t(
+                  "✨ Näin voimme pitää sekä laadun että hinnat täysin omissa käsissämme.",
+                  "✨ That lets us keep both the quality and the prices in our own hands."
+                )}
+              </p>
+              <p>
+                {t(
+                  "❤️ Jokainen ateria saapuu luoksesi tuoreena, lämpimänä ja juuri sellaisena kuin sen valmistimme.",
+                  "❤️ Every meal reaches you fresh, warm, and just the way we made it."
+                )}
+              </p>
             </div>
-            <button
-              type="button"
-              className="dd-wa-direct-modal-btn"
-              onClick={() => setShowDirectDeliveryModal(false)}
-            >
-              {t("Sulje", "Close")}
-            </button>
+            <div className="dd-wa-direct-modal-actions">
+              <button
+                type="button"
+                className="dd-wa-direct-modal-btn"
+                onClick={() => setShowDirectDeliveryModal(false)}
+              >
+                {t("Selvä", "Got it")}
+              </button>
+            </div>
           </section>
         </div>
       )}
