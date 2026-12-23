@@ -385,6 +385,32 @@ export default function WhatsAppOrderFormPage() {
   const [specialHoursRows, setSpecialHoursRows] = useState([]);
   const [specialModalDismissed, setSpecialModalDismissed] = useState(false);
   const [specialIndex, setSpecialIndex] = useState(0);
+  // Google reviews badge: safe fallback until the live Hostinger /api/reviews data loads.
+  const [googleReviewsSummary, setGoogleReviewsSummary] = useState({ rating: 5.0, count: 14 });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    (async () => {
+      try {
+        const response = await fetch(`${DEFAULT_API_BASE_URL}/reviews`, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!active || !data) return;
+        const rating = Number(data.overallRating);
+        const count = Number(data.totalRatings);
+        if (Number.isFinite(rating) && rating > 0 && rating <= 5 && Number.isFinite(count) && count > 0) {
+          setGoogleReviewsSummary({ rating, count: Math.round(count) });
+        }
+      } catch {
+        // Keep the fallback values if the network fails or the request is aborted.
+      }
+    })();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -931,7 +957,7 @@ export default function WhatsAppOrderFormPage() {
               target="_blank"
               rel="noopener noreferrer"
               className="dd-wa-hero-reviews-badge"
-              aria-label={t("Google-arvosana 5.0 / 5 (14 arvostelua) · Katso Google-arvostelut", "Google rating 5.0 out of 5 (14 reviews) · Read Google reviews")}
+              aria-label={t(`Google-arvosana ${Number(googleReviewsSummary.rating).toFixed(1)} / 5 (${googleReviewsSummary.count} arvostelua) · Katso Google-arvostelut`, `Google rating ${Number(googleReviewsSummary.rating).toFixed(1)} out of 5 (${googleReviewsSummary.count} reviews) · Read Google reviews`)}
             >
               <svg className="dd-wa-google-g" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
                 <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z" />
@@ -939,9 +965,9 @@ export default function WhatsAppOrderFormPage() {
                 <path fill="#FBBC05" d="M5.39 14.32a7.22 7.22 0 0 1 0-4.64V6.59H1.4a12 12 0 0 0 0 10.82l3.99-3.09Z" />
                 <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.4 6.59l3.99 3.09A7.15 7.15 0 0 1 12 4.75Z" />
               </svg>
-              <span className="dd-wa-reviews-score">5.0</span>
+              <span className="dd-wa-reviews-score">{Number(googleReviewsSummary.rating).toFixed(1)}</span>
               <span className="dd-wa-reviews-stars" aria-hidden="true">★★★★★</span>
-              <span className="dd-wa-reviews-count">(14)</span>
+              <span className="dd-wa-reviews-count">({googleReviewsSummary.count})</span>
               <span className="dd-wa-reviews-label">{t("Google-arvostelut", "Google Reviews")}</span>
             </a>
           </div>
